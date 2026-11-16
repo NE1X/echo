@@ -4,3 +4,7 @@ dist
 work
 outputs
 *.log
+.env
+.env.*
+backend
+tests

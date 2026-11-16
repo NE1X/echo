@@ -1,6 +1,21 @@
 services:
-  echo:
+  echo-web:
     build: .
     ports:
-      - "8080:80"
+      - "${ECHO_BIND_HOST:-127.0.0.1}:${ECHO_PORT:-8080}:80"
     restart: unless-stopped
+    depends_on:
+      echo-api:
+        condition: service_healthy
+  echo-api:
+    build: ./backend
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATABASE_PATH: /data/echo.sqlite
+    volumes:
+      - echo-data:/data
+    restart: unless-stopped
+volumes:
+  echo-data:

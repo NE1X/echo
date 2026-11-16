@@ -4,6 +4,14 @@ import { VirtualSensors, DIRECTIONS } from "./core/sensors.js";
 import { DigitalLife, EMOTIONS } from "./core/life.js";
 import { LightboundGame, formatTime, gameResponse } from "./core/game.js";
 import { renderCanvas } from "./render/canvas.js";
+import {
+  cloud,
+  initCloud,
+  stopCloud,
+  uniqueId,
+  queueGame,
+} from "./cloud/client.js";
+import CloudConsole from "./cloud/CloudConsole.vue";
 
 const sensors = new VirtualSensors(),
   life = new DigitalLife(),
@@ -15,6 +23,57 @@ const canvas = ref(null),
 const lastRun = ref(null),
   statsReturn = ref("life"),
   frame = ref(0);
+const speechSource = ref("preset");
+const consoleOpen = ref(
+  location.pathname.startsWith("/console") || location.hash === "#console",
+);
+function openConsole() {
+  if (screen.value === "playing") pause();
+  sensors.releaseAll();
+  consoleOpen.value = true;
+}
+function closeConsole() {
+  consoleOpen.value = false;
+  if (location.pathname.startsWith("/console"))
+    history.replaceState(null, "", "/");
+}
+function playFromConsole() {
+  if (!life.awake) return;
+  closeConsole();
+  if (screen.value === "paused") {
+    returnLife();
+  }
+  enterGame();
+}
+function chatReply(result) {
+  life.interact();
+  life.say(result.reply, 16);
+  life.setEmotion(result.emotion, 12);
+  speechSource.value = result.source;
+}
+let runEventId = null,
+  runQueued = false,
+  runFeedback = null;
+function finishRun(run) {
+  if (!runEventId || runQueued) return;
+  runQueued = true;
+  queueGame(runEventId, run).catch((error) => {
+    cloud.error = error.message;
+    runQueued = false;
+  });
+}
+function applyCloudReply(result) {
+  if (result.event_id === runEventId) runFeedback = result;
+  if (
+    screen.value === "life" &&
+    life.awake &&
+    (result.event_id === runEventId || result.level_changes?.length)
+  ) {
+    life.say(result.reply, 16);
+    life.setEmotion(result.emotion, 12);
+    speechSource.value = result.source;
+  }
+}
 const ui = computed(() => {
   frame.value;
   return {
@@ -78,6 +137,7 @@ function changeMood(key) {
   interact();
   life.setEmotion(key);
   life.say(EMOTIONS[key].line);
+  speechSource.value = "preset";
 }
 function enterGame() {
   if (!life.awake || !["life", "menu"].includes(screen.value)) return;
@@ -94,20 +154,28 @@ function revealScreen() {
 }
 function startGame() {
   interact();
+  if (runEventId && !runQueued && ["playing", "paused"].includes(screen.value))
+    finishRun(game.snapshot("abandoned"));
   game.start();
+  runEventId = uniqueId();
+  runQueued = false;
+  runFeedback = null;
   screen.value = "playing";
   revealScreen();
 }
 function returnLife() {
   if (["playing", "paused", "won"].includes(screen.value)) {
     lastRun.value = game.snapshot(game.status === "won" ? "won" : "abandoned");
+    finishRun(lastRun.value);
     game.status = game.status === "won" ? "won" : "abandoned";
     life.say(gameResponse(lastRun.value), 16);
     life.setEmotion(lastRun.value.completed ? "HAPPY" : "CALM", 12);
+    speechSource.value = "preset";
   }
   life.interact();
   sensors.releaseAll();
   screen.value = "life";
+  if (runFeedback) applyCloudReply(runFeedback);
 }
 function confirm() {
   interact();
@@ -189,6 +257,10 @@ const handledKeys = new Set([
   "KeyD",
 ]);
 function keyDown(event) {
+  if (consoleOpen.value) {
+    if (event.code === "Escape") closeConsole();
+    return;
+  }
   if (
     event.ctrlKey ||
     event.metaKey ||
@@ -231,6 +303,7 @@ let raf,
   prev = 0,
   uiElapsed = 0;
 onMounted(() => {
+  void initCloud(applyCloudReply);
   const ctx = canvas.value.getContext("2d");
   const tick = (now) => {
     const dt = prev ? Math.min((now - prev) / 1000, 0.05) : 0;
@@ -243,6 +316,7 @@ onMounted(() => {
       if (x || y) game.move(x, y, sensors.dark);
       if (game.status === "won") {
         lastRun.value = game.snapshot("won");
+        finishRun(lastRun.value);
         screen.value = "won";
         sensors.releaseAll();
       }
@@ -273,6 +347,7 @@ onMounted(() => {
   document.addEventListener("visibilitychange", visibility);
 });
 onUnmounted(() => {
+  stopCloud();
   cancelAnimationFrame(raf);
   sensors.releaseAll();
   window.removeEventListener("keydown", keyDown);
@@ -287,14 +362,38 @@ onUnmounted(() => {
     <header class="topbar">
       <a class="wordmark" href="#" aria-label="ECHO 首页" @click.prevent="back"
         ><span class="brand-glyph">e</span>ECHO<span class="version"
-          >v0.1.0</span
+          >v0.2.0</span
         ></a
       >
-      <div class="header-center">AI DIGITAL LIFE EXPERIMENT</div>
-      <div class="local-indicator"><i></i> LOCAL SIMULATION</div>
+      <button class="header-center cloud-entry" @click="openConsole">
+        云端控制台 ↗
+      </button>
+      <div class="local-indicator">
+        <i></i>
+        {{
+          cloud.online
+            ? cloud.authenticated
+              ? "CLOUD CONNECTED"
+              : "LOCAL / LOGIN REQUIRED"
+            : "LOCAL / OFFLINE"
+        }}
+        <span v-if="cloud.pending"> · {{ cloud.pending }} 待同步</span>
+      </div>
     </header>
 
-    <main>
+    <div v-if="cloud.growth" class="growth-toast" role="status">
+      <span>✦</span> 我们更靠近了一点 · {{ cloud.growth.level }}
+    </div>
+    <CloudConsole
+      v-if="consoleOpen"
+      :life="life"
+      :mood="ui.mood"
+      :awake="ui.awake"
+      @close="closeConsole"
+      @play="playFromConsole"
+      @reply="chatReply"
+    />
+    <main v-show="!consoleOpen">
       <section class="intro">
         <div>
           <div class="eyebrow"><span></span> PROJECT ECHO / FIRST CONTACT</div>
@@ -399,7 +498,13 @@ onUnmounted(() => {
             </button>
           </div>
           <p class="simulation-note">
-            本地台词模板 · 仅记录当前页面会话 · 未连接真实 AI 服务
+            {{
+              cloud.authenticated
+                ? cloud.state?.ai_configured
+                  ? "云端大脑已配置 · 游戏经历持久保存"
+                  : "云端记忆已连接 · AI 未配置，使用本地临时回应"
+                : "本地模式 · 登录云端控制台以同步经历"
+            }}
           </p>
         </section>
 
@@ -409,7 +514,10 @@ onUnmounted(() => {
               <span>01 / COMPANION</span><span class="live-chip">LIVE</span>
             </div>
             <div class="companion-heading">
-              <h2>你好，ECHO<span>。</span></h2>
+              <h2>
+                你好，{{ cloud.state?.profile.pet_name || "ECHO"
+                }}<span>。</span>
+              </h2>
               <span class="mood-pill" :style="{ '--mood': ui.color }"
                 ><i></i>{{ ui.label }}</span
               >
@@ -426,7 +534,16 @@ onUnmounted(() => {
                       : "和你一起，走进光的另一边。"
                 }}
               </p>
-              <span class="speech-source">ECHO / 本地回应</span>
+              <span class="speech-source"
+                >ECHO /
+                {{
+                  speechSource === "ark"
+                    ? "云端 AI 回应"
+                    : speechSource === "fallback"
+                      ? "临时本地回应"
+                      : "本地回应"
+                }}</span
+              >
             </div>
             <div class="emotion-header">
               <span>情绪频谱</span><span>TRY A FEELING</span>
@@ -558,13 +675,21 @@ onUnmounted(() => {
             ><strong>{{ ui.joystick }} / {{ ui.buttons }}</strong>
           </div>
           <div>
-            <span>NETWORK</span><strong>LOCAL / OFFLINE SIMULATION</strong>
+            <span>NETWORK</span
+            ><strong
+              >{{
+                cloud.online && cloud.authenticated
+                  ? "CLOUD CONNECTED"
+                  : "LOCAL / OFFLINE SIMULATION"
+              }}
+              · {{ cloud.pending }} PENDING</strong
+            >
           </div>
         </div>
       </section>
     </main>
     <div
-      v-if="['playing', 'paused'].includes(screen)"
+      v-if="!consoleOpen && ['playing', 'paused'].includes(screen)"
       class="mobile-game-dock"
       aria-label="手机游戏操作"
     >

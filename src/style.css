@@ -10,6 +10,61 @@
   --cyan: #9dd9ed;
   --mono: Consolas, "SFMono-Regular", monospace;
 }
+.cloud-entry {
+  background: transparent;
+  border: 1px solid #343044;
+  border-radius: 5px;
+  padding: 9px 13px;
+  color: #b5a2d3;
+  cursor: pointer;
+}
+.growth-toast {
+  position: fixed;
+  z-index: 50;
+  top: 22px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 15px 25px;
+  border-radius: 9px;
+  border: 1px solid #bda1f0;
+  background: #211c35ef;
+  color: #e1d3ff;
+  font-size: 13px;
+  box-shadow: 0 0 35px #a77ee94a;
+  animation: echo-growth 0.8s ease-out;
+}
+.growth-toast span {
+  color: #8cebd4;
+  margin-right: 8px;
+}
+@keyframes echo-growth {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -15px) scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+}
+@media (max-width: 850px) {
+  .topbar .cloud-entry {
+    display: block;
+    font-size: 9px;
+    letter-spacing: 0;
+    padding: 8px;
+  }
+  .topbar .local-indicator {
+    font-size: 6px;
+    max-width: 105px;
+    flex-wrap: wrap;
+  }
+  .growth-toast {
+    width: max-content;
+    max-width: 94vw;
+    font-size: 11px;
+  }
+}
 * {
   box-sizing: border-box;
 }

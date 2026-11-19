@@ -1,3 +1,5 @@
+> v0.4.0 开发版：新增 Wio Terminal 原生 GRAVITY SHIFT 五关、microSD 离线队列、设备配对与网页收藏馆。见 [固件与烧录指南](firmware/wio-terminal/README-v0.4.0.md) 和 [验证报告](firmware/wio-terminal/docs/TEST_REPORT.md)。本版本叠加在未合并的 v0.3 PR 上，未部署公网。
+
 # PROJECT ECHO v0.2.0 — Cloud Brain
 
 在已验收的 Vue / 320×240 Canvas 终端上加入 Flask、SQLite、豆包 AI Service 与手机控制台。最新 HAPPY、六种情绪、LIGHTBOUND 和虚拟传感器保留。旧版说明见 [docs/v0.1.0.md](docs/v0.1.0.md)。

@@ -10,6 +10,7 @@ class View {
 public:
     explicit View(TFT_eSPI& lcd) : lcd_(lcd), face_(&lcd) {}
     void begin();
+    void invalidate(){page_=Screen::LcdTest;lastInfo_=-1;}
     void draw(uint32_t now, Screen page, uint8_t choice, const Pet& pet, const Sensors& sensors,
               const Lightbound& game, const EventLog& log, NetworkState network);
     bool faceReady() const { return faceReady_; }

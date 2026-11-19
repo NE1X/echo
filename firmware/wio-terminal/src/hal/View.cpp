@@ -253,6 +253,8 @@ void View::draw(uint32_t now, Screen page, uint8_t choice, const Pet& pet, const
                 petFace(now, pet);
             }
             if (fresh || lastInfo_ != static_cast<int>(pet.mood()) || now - lastStatus_ >= 350) {
+                lcd_.fillRect(222,22,98,9,Ink);
+                label(223,22,network==NetworkState::Online?"CLOUD":network==NetworkState::Connecting?"CONNECTING":"LOCAL/OFFLINE",Mint);
                 lastInfo_ = static_cast<int>(pet.mood());
                 lastStatus_ = now;
                 lcd_.fillRect(18, 168, 284, 36, Ink);
@@ -270,10 +272,10 @@ void View::draw(uint32_t now, Screen page, uint8_t choice, const Pet& pet, const
             if (fresh) frame("ECHO / GAMES", "UP/DOWN: SELECT      CENTER: OK      LEFT: BACK");
             if (fresh || lastInfo_ != choice) {
                 lastInfo_ = choice;
-                constexpr const char* items[] = {"LIGHTBOUND", "Calibrate sensors", "Device status"};
-                for (int i = 0; i < 3; ++i) {
-                    lcd_.fillRoundRect(18, 59+i*43, 284, 37, 4, i == choice ? Edge : Ink);
-                    label(30, 70+i*43, items[i], i == choice ? Mint : Text, 2);
+                constexpr const char* items[] = {"LIGHTBOUND", "GRAVITY SHIFT", "Calibrate sensors", "Device status"};
+                for (int i = 0; i < 4; ++i) {
+                    lcd_.fillRoundRect(18, 47+i*38, 284, 33, 4, i == choice ? Edge : Ink);
+                    label(30, 57+i*38, items[i], i == choice ? Mint : Text, 2);
                 }
             }
             break;

@@ -6,18 +6,19 @@
 #include "Sensors.h"
 
 namespace echo {
-enum Key : uint8_t { Up = 1, Down = 2, Back = 4, Confirm = 8, Interact = 16, Home = 32, Extra = 64 };
+enum Key : uint8_t { Up = 1, Down = 2, Back = 4, Confirm = 8, Interact = 16, Home = 32, Extra = 64, Right = 128 };
 
 class WioHAL {
 public:
     void begin();
     uint8_t buttons(uint32_t now);
     void pollSensors(uint32_t now, Sensors& sensors);
+    bool cHeld() const {return buttons_[6].down;}
     TFT_eSPI lcd;
 
 private:
     struct Button { bool raw = false, down = false; uint32_t changed = 0; };
-    Button buttons_[7];
+    Button buttons_[8];
     LIS3DHTR<TwoWire> imu_;
     Acceleration accel_{};
     uint8_t address_ = 0;

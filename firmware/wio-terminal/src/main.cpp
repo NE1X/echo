@@ -1,16 +1,20 @@
 #include "Config.h"
 #include "View.h"
+#include "GravityApp.h"
+#include "WioCloud.h"
 #include <string.h>
 
 namespace {
 using namespace echo;
 WioHAL hardware;
 View view(hardware.lcd);
+ProgressStore storage;
+GravityApp gravity(hardware.lcd,storage);
 Sensors sensors;
 Lightbound game;
 Pet pet;
 EventLog journal;
-OfflineCloudClient cloud;
+WioCloud cloud(storage);
 Screen screen = Screen::Home;
 Screen afterCalibration = Screen::Menu;
 uint8_t menuItem = 0, nextMood = 1;
@@ -27,6 +31,7 @@ void closeRun() {
     if (game.result() != Result::Playing && game.result() != Result::Paused) return;
     game.abandon();
     journal.append(game.event());
+    if (!cloud.uploadGame(game.event())) Serial.println("LIGHTBOUND result not saved: check SD / queue.");
 }
 
 void goHome(uint32_t now) {
@@ -39,7 +44,11 @@ void goHome(uint32_t now) {
 void enterCalibration(uint32_t now, Screen next, bool restart) {
     closeRun();
     afterCalibration = next;
-    if (restart) sensors.resetCalibration(now);
+    if (restart) {
+        sensors.resetCalibration(now);
+        storage.value.buttonsOnly = false;
+        storage.save();
+    }
     screen = Screen::Calibration;
 }
 
@@ -65,11 +74,15 @@ void handleKeys(uint8_t keys, uint32_t now) {
             break;
         case Screen::Menu:
             if (keys & Key::Back) goHome(now);
-            else if (keys & Key::Up) menuItem = (menuItem + 2) % 3;
-            else if (keys & Key::Down) menuItem = (menuItem + 1) % 3;
+            else if (keys & Key::Up) menuItem = (menuItem + 3) % 4;
+            else if (keys & Key::Down) menuItem = (menuItem + 1) % 4;
             else if (keys & Key::Confirm) {
-                if (menuItem == 2) screen = Screen::Diagnostics;
-                else if (menuItem == 1) enterCalibration(now, Screen::Menu, true);
+                if (menuItem == 3) screen = Screen::Diagnostics;
+                else if (menuItem == 1) {
+                    gravity.enter();
+                    pet.setMood(Mood::Curious, now);
+                }
+                else if (menuItem == 2) enterCalibration(now, Screen::Menu, true);
                 else if (sensors.ready()) screen = Screen::Intro;
                 else enterCalibration(now, Screen::Intro, sensors.stage() == Calibration::Done);
             }
@@ -142,8 +155,20 @@ void printLight() {
 }
 
 void command(const char* line, uint32_t now) {
+    if (!strncmp(line, "pair ", 5) || !strcmp(line, "sync")) {
+        if (gravity.active || screen != Screen::Home) {
+            Serial.println("Return to ECHO home before networking.");
+            return;
+        }
+        bool ok = false;
+        if (!strncmp(line, "pair ", 5)) ok = cloud.pair(line + 5);
+        else { CloudSnapshot snapshot{}; ok = cloud.sync(snapshot); }
+        Serial.print(ok ? "Cloud operation complete. HTTP " : "Cloud operation pending/failed. HTTP ");
+        Serial.println(cloud.lastStatus);
+        return;
+    }
     if (!strcmp(line, "help")) {
-        Serial.println("help | status | test lcd | test accel | test light | calibrate");
+        Serial.println("help | status | test lcd | test accel | test light | calibrate | pair CODE | sync");
     } else if (!strcmp(line, "status")) {
         Serial.print(PetName); Serial.print(" "); Serial.println(Revision);
         Serial.print("LCD: "); Serial.print(hardware.lcd.width()); Serial.print("x");
@@ -152,6 +177,18 @@ void command(const char* line, uint32_t now) {
         Serial.print("calibration: "); Serial.println(calibrationName());
         printAccel();
         printLight();
+        Serial.print("SD: "); Serial.print(storage.healthy ? "saved" : "unavailable");
+        Serial.print(" | pending device events: "); Serial.println(storage.value.count);
+        if (gravity.active) {
+            Serial.print("GRAVITY L"); Serial.print(gravity.game.levelIndex + 1);
+            Serial.print(" state="); Serial.print(static_cast<uint8_t>(gravity.game.state));
+            Serial.print(" x/y="); Serial.print(gravity.game.position.cell % 16);
+            Serial.print('/'); Serial.print(gravity.game.position.cell / 16);
+            Serial.print(" commands="); Serial.print(gravity.game.stats.instructions);
+            Serial.print(" cells="); Serial.print(gravity.game.stats.cells);
+            Serial.print(" hazards="); Serial.print(gravity.game.stats.hazards);
+            Serial.print(" ms="); Serial.println(gravity.game.stats.durationMs);
+        }
         Serial.print("local events: "); Serial.println(journal.size());
         if (const GameEvent* recent = journal.recent()) {
             Serial.print("last result: "); Serial.print(recent->result == Result::Won ? "WIN" : "ABANDON");
@@ -160,7 +197,7 @@ void command(const char* line, uint32_t now) {
             Serial.print(" gates="); Serial.println(recent->gatesCrossed);
         }
     } else if (!strcmp(line, "test lcd") || !strcmp(line, "calibrate")) {
-        if (screen == Screen::Game || screen == Screen::Pause) {
+        if (gravity.active || screen == Screen::Game || screen == Screen::Pause) {
             Serial.println("Return home before changing display or calibration.");
         } else if (!strcmp(line, "test lcd")) {
             screen = Screen::LcdTest;
@@ -204,10 +241,12 @@ void setup() {
     hardware.begin();
     view.begin();
     Serial.begin(115200);
+    storage.begin();
     const uint32_t now = millis();
     previousTime = petTime = now;
     sensors.resetCalibration(now);
     view.draw(now, screen, menuItem, pet, sensors, game, journal, cloud.state());
+    cloud.tick(now, screen == Screen::Home);
 }
 
 void loop() {
@@ -220,7 +259,16 @@ void loop() {
         pet.update(now, sensors);
     }
     const Screen previous = screen;
-    handleKeys(hardware.buttons(now), now);
+    const uint8_t keys = hardware.buttons(now);
+    if (gravity.active) {
+        pollSerial(now);
+        gravity.tick(now, dt, keys, hardware.cHeld(), sensors, pet);
+        if (!gravity.active) { screen = Screen::Home; view.invalidate(); }
+        return;
+    }
+    gravity.game.state = screen == Screen::Home ? GravityState::HOME : GravityState::GAME_SELECT;
+    handleKeys(keys, now);
+    if (gravity.active) return;
     pollSerial(now);
     if (screen == Screen::Calibration && sensors.ready()) screen = afterCalibration;
     if (screen == Screen::Game) {
@@ -230,10 +278,12 @@ void loop() {
         if (neutralSeen) game.move(sensors.direction(), sensors.dark());
         if (game.result() == Result::Won) {
             journal.append(game.event());
+            if (!cloud.uploadGame(game.event())) Serial.println("LIGHTBOUND result not saved: check SD / queue.");
             pet.setMood(Mood::Happy, now);
             screen = Screen::Results;
             winTime = now;
         }
     } else if (screen == Screen::Results && now - winTime >= 5000) goHome(now);
     view.draw(now, screen, menuItem, pet, sensors, game, journal, cloud.state());
+    cloud.tick(now, screen == Screen::Home);
 }

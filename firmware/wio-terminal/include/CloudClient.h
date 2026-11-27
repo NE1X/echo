@@ -7,8 +7,8 @@ struct DeviceIdentity { const char* deviceId; };
 struct CloudSnapshot { uint32_t affection; char relationship[24]; };
 struct AiReply { char text[160]; uint8_t emotion; };
 
-// Future transports must implement a separate device authentication protocol.
-// No admin login, Wi-Fi credentials or provider token is accepted by this build.
+// Device transports use independent bearer authentication; owner and provider secrets
+// never belong to this interface. uploadGame queues a local result for later syncing.
 class CloudClient {
 public:
     virtual ~CloudClient() = default;

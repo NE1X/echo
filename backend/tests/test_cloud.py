@@ -158,7 +158,7 @@ class CloudTests(unittest.TestCase):
         self.assertEqual(self.client.delete('/api/memories/' + str(manual['id']), headers=self.headers).status_code, 200)
         restarted = create_app(self.config)
         with restarted.app_context(), connect() as db:
-            self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0], 2)
+            self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0], 3)
             self.assertEqual(db.execute('SELECT count(*) FROM game_sessions').fetchone()[0], 1)
             self.assertEqual(db.execute('SELECT affection_points FROM relationships').fetchone()[0], 10)
 

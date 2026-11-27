@@ -6,7 +6,7 @@ namespace echo {
 namespace {
 // Order matches the bits in Key. Remap here without changing application logic.
 constexpr uint8_t Pins[] = { WIO_5S_UP, WIO_5S_DOWN, WIO_5S_LEFT, WIO_5S_PRESS,
-                             WIO_KEY_A, WIO_KEY_B, WIO_KEY_C };
+                             WIO_KEY_A, WIO_KEY_B, WIO_KEY_C, WIO_5S_RIGHT };
 
 bool isLis(uint8_t address) {
     Wire1.beginTransmission(address);

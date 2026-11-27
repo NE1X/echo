@@ -82,7 +82,7 @@ def current_state():
     return dict(profile=profile, **relationship, pending_replies=pending_replies, next_level_at=next_at,
                 points_to_next=max(0, next_at - points) if next_at else 0,
                 games=games, unlocks=unlocks, usage=usage, latest_interaction=dict(latest) if latest else None,
-                ai_configured=bool(current_app.config['ARK_API_KEY']), model=current_app.config['ARK_MODEL'], version='0.2.0')
+                ai_configured=bool(current_app.config['ARK_API_KEY']), model=current_app.config['ARK_MODEL'], version='0.4.0')
 
 
 @api.patch('/profile')
@@ -123,7 +123,12 @@ def delete_memory(memory_id):
 
 @api.post('/events')
 def events():
-    data = body()
+    data = validate_event(body())
+    result, code = receive(data)
+    return jsonify(result), code
+
+
+def validate_event(data):
     event_id = identifier(data.get('event_id'))
     kind = data.get('event_type')
     allowed = {'event_id', 'event_type'}
@@ -142,8 +147,7 @@ def events():
         raise ValueError('事件类型不合法')
     if set(data) != allowed:
         raise ValueError('事件字段不合法；分数由服务器计算')
-    result, code = receive(data)
-    return jsonify(result), code
+    return data
 
 
 @api.post('/events/<event_id>/response')

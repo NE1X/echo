@@ -13,6 +13,7 @@ public:
     void begin();
     uint8_t buttons(uint32_t now);
     void pollSensors(uint32_t now, Sensors& sensors);
+    bool aHeld() const {return buttons_[4].down;}
     bool cHeld() const {return buttons_[6].down;}
     TFT_eSPI lcd;
 

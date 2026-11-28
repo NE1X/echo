@@ -24,12 +24,32 @@ ShakeLevel ShakeDetector::sample(uint32_t now, Acceleration a, bool valid, bool 
     lastSample_ = now;
     metric_ = std::sqrt(delta.x * delta.x + delta.y * delta.y + delta.z * delta.z);
 
+    if (strongRun_ && now - strongLast_ > MaxStrongGapMs) {
+        strongRun_ = false;
+        strongRunCount_ = 0;
+        strongCovered_ = 0;
+    }
     if (metric_ > peakImpulse_)
         peakImpulse_ = metric_;
     if (metric_ >= ModerateDelta && now - lastEvent_ >= MinSpacingMs) {
         float dot = delta.x * lastImpulse_.x + delta.y * lastImpulse_.y + delta.z * lastImpulse_.z;
         if (haveImpulse_ && dot < ReverseDot) {
-            history_[next_] = {now, peakImpulse_ >= StrongDelta};
+            const bool strongEvent = peakImpulse_ >= StrongDelta;
+            history_[next_] = {now, strongEvent};
+            if (strongEvent) {
+                if (!strongRun_) {
+                    strongRun_ = true;
+                    strongStart_ = now;
+                    strongRunCount_ = 0;
+                    strongCovered_ = 0;
+                } else {
+                    uint32_t gap = now - strongLast_;
+                    strongCovered_ += gap < CoverageCapMs ? gap : CoverageCapMs;
+                }
+                strongLast_ = now;
+                if (strongRunCount_ < 65535)
+                    ++strongRunCount_;
+            }
             peakImpulse_ = metric_;
             next_ = (next_ + 1) % 40;
             lastEvent_ = now;
@@ -56,7 +76,7 @@ ShakeLevel ShakeDetector::sample(uint32_t now, Acceleration a, bool valid, bool 
                     oldestStrong = now - e.at;
             }
         }
-    if (!angry_ && (events_ < ModerateCount || now - lastEvent_ > 200))
+    if (!angry_ && (events_ < ModerateCount || now - lastEvent_ > RecentEventMs))
         level_ = ShakeLevel::Idle;
     if (angry_) {
         if (now - angrySince_ < AngryMs)
@@ -66,15 +86,18 @@ ShakeLevel ShakeDetector::sample(uint32_t now, Acceleration a, bool valid, bool 
         lastReaction_ = now;
         haveReaction_ = true;
     }
-    if (strong >= StrongCount && oldestStrong - newestStrong >= MinStrongMs &&
-        now - lastEvent_ <= 200) {
+    if (strong >= StrongCount && strongRun_ && strongRunCount_ >= RunStrongCount &&
+        now - strongStart_ >= MinStrongMs &&
+        uint64_t(strongCovered_) * 100 >= uint64_t(now - strongStart_) * CoveragePercent &&
+        now - lastEvent_ <= RecentEventMs) {
         angry_ = true;
         angrySince_ = lastReaction_ = now;
         haveReaction_ = true;
         level_ = ShakeLevel::Angry;
         return ShakeLevel::Angry;
     } else if (events_ >= ModerateCount && oldest - newest >= MinModerateMs &&
-               now - lastEvent_ <= 200 && (!haveReaction_ || now - lastReaction_ >= CooldownMs)) {
+               now - lastEvent_ <= RecentEventMs &&
+               (!haveReaction_ || now - lastReaction_ >= CooldownMs)) {
         lastReaction_ = now;
         haveReaction_ = true;
         level_ = ShakeLevel::Shake;

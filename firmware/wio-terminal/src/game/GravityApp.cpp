@@ -47,24 +47,25 @@ void GravityApp::tick(uint32_t now, uint32_t dt, uint8_t keys, bool cHeld, const
             if (selected_ == 0 && store_.available)
                 store_.newCampaign();
             start();
-            if (!sensors.ready() && !store_.value.buttonsOnly)
+            if (!sensors.tiltReady() && !store_.value.buttonsOnly)
                 game.sensorFault();
         }
     } else if (s == GravityState::PAUSED || s == GravityState::SENSOR_ERROR) {
         if (keys & Key::Home)
             game.state = GravityState::LEVEL_SELECT;
         else if (keys & Key::Interact) {
-            selectInputMode(store_.value.buttonsOnly,InputMode::Joystick,sensors.ready());
+            selectInputMode(store_.value.buttonsOnly, InputMode::Joystick, sensors.tiltReady());
             store_.save();
             game.resume();
-        } else if ((keys & Key::Confirm) && sensors.ready()) {
-            selectInputMode(store_.value.buttonsOnly,InputMode::Tilt,true);
-            store_.save();game.resume();
+        } else if ((keys & Key::Confirm) && sensors.tiltReady()) {
+            selectInputMode(store_.value.buttonsOnly, InputMode::Tilt, true);
+            store_.save();
+            game.resume();
         }
     } else if (s == GravityState::PLAYING || s == GravityState::MOVING) {
         if (keys & Key::Home)
             game.pause();
-        else if (!store_.value.buttonsOnly && !sensors.ready())
+        else if (!store_.value.buttonsOnly && !sensors.tiltReady())
             game.sensorFault();
         else {
             game.update(dt);

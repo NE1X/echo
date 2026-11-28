@@ -4,18 +4,29 @@
 #include "CloudClient.h"
 #include "DeviceInputs.h"
 #include "RenderHealth.h"
+#include "PhotoStudio.h"
 
 namespace echo {
 enum class Screen : uint8_t {
     Home,
     Menu,
     Intro,
+    PhotoIntro,
     Game,
     Pause,
     Results,
     Calibration,
     Diagnostics,
     LcdTest
+};
+
+enum class MenuItem : uint8_t {
+    Lightbound,
+    GravityShift,
+    PhotoStudio,
+    Calibration,
+    Diagnostics,
+    Count
 };
 
 struct NetworkPanel {
@@ -31,6 +42,7 @@ class View {
     void invalidate() {
         page_ = Screen::LcdTest;
         lastInfo_ = -1;
+        photoFresh_ = true;
     }
     void draw(uint32_t now, Screen page, uint8_t choice, const Pet &pet, const Sensors &sensors,
               const Lightbound &game, const EventLog &log, NetworkState network,
@@ -56,6 +68,7 @@ class View {
     RenderFault renderFault() const {
         return renderHealth_.fault();
     }
+    void drawPhotoStudio(uint32_t now, PhotoStudio &studio);
     void networkBusy(const char *message);
     bool faceReady() const {
         return faceReady_;
@@ -76,13 +89,18 @@ class View {
     Notice notice_ = Notice::None;
     bool joystick_ = false, assisted_ = false;
     bool wasDark_ = false, bumped_ = false;
-    float width_ = 44, height_ = 49, radius_ = 18, tilt_ = 0, curious_ = 0,
-          colors_[3]{137, 217, 255};
-    float weights_[3]{};
+    FaceFrame homeFace_;
+    PhotoState previousPhoto_ = PhotoState::Closed;
+    uint32_t lastPhotoFrame_ = 0;
+    bool photoFresh_ = true;
+    unsigned photoZoomLabel_ = 0;
+    Mood photoMoodLabel_ = Mood::Count;
+    PhotoPose photoPoseLabel_ = PhotoPose::Lens;
 
     void frame(const char *title, const char *footer);
     void label(int x, int y, const char *text, uint16_t color, uint8_t size = 1);
     void petFace(uint32_t now, const Pet &pet);
+    void paintFace(uint32_t now, const FaceFrame &face, int top, bool studio);
     void tile(Cell p, bool dark);
     void maze(const Lightbound &game, bool dark, bool fresh);
 };

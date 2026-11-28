@@ -62,16 +62,8 @@ void WioHAL::pollSensors(uint32_t now, Sensors& sensors) {
 uint8_t WioHAL::buttons(uint32_t now) {
     uint8_t edges = 0;
     for (uint8_t i = 0; i < sizeof(Pins); ++i) {
-        Button& button = buttons_[i];
-        const bool pressed = digitalRead(Pins[i]) == LOW;
-        if (button.raw != pressed) {
-            button.raw = pressed;
-            button.changed = now;
-        }
-        if (button.raw != button.down && now - button.changed >= 25) {
-            button.down = button.raw;
-            if (button.down) edges |= 1u << i;
-        }
+        if (buttons_[i].update(digitalRead(Pins[i]) == LOW, now))
+            edges |= 1u << i;
     }
     return edges;
 }

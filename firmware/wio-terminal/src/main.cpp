@@ -5,6 +5,8 @@
 #include "InputMode.h"
 #include "DeviceInputs.h"
 #include "LightboundSession.h"
+#include "PhotoShutter.h"
+#include <Tone.h>
 #include <string.h>
 extern "C" char *sbrk(int);
 
@@ -14,6 +16,14 @@ WioHAL hardware;
 View view(hardware.lcd);
 ProgressStore storage;
 GravityApp gravity(hardware.lcd, storage);
+PhotoStudio studio;
+PhotoShutter shutter;
+auto shutterTone = [](uint16_t frequency, uint32_t duration) {
+    if (frequency)
+        tone(WIO_BUZZER, frequency, duration);
+    else
+        noTone(WIO_BUZZER);
+};
 Sensors sensors;
 ShakeDetector shake;
 bool wasShakeHome = false;
@@ -90,23 +100,44 @@ void handleKeys(uint8_t keys, uint32_t now) {
             nextMood = (nextMood + 1) % static_cast<uint8_t>(Mood::Count);
         }
         break;
-    case Screen::Menu:
+    case Screen::Menu: {
+        constexpr auto items = static_cast<uint8_t>(MenuItem::Count);
         if (keys & Key::Back)
             goHome(now);
         else if (keys & Key::Up)
-            menuItem = (menuItem + 3) % 4;
+            menuItem = (menuItem + items - 1) % items;
         else if (keys & Key::Down)
-            menuItem = (menuItem + 1) % 4;
+            menuItem = (menuItem + 1) % items;
         else if (keys & Key::Confirm) {
-            if (menuItem == 3)
+            switch (static_cast<MenuItem>(menuItem)) {
+            case MenuItem::Diagnostics:
                 screen = Screen::Diagnostics;
-            else if (menuItem == 1) {
+                break;
+            case MenuItem::GravityShift:
                 gravity.enter();
                 pet.setMood(Mood::Curious, now);
-            } else if (menuItem == 2)
+                break;
+            case MenuItem::PhotoStudio:
+                screen = Screen::PhotoIntro;
+                break;
+            case MenuItem::Calibration:
                 enterCalibration(now, Screen::Menu, true);
-            else
+                break;
+            case MenuItem::Lightbound:
                 screen = Screen::Intro;
+                break;
+            default:
+                break;
+            }
+        }
+        break;
+    }
+    case Screen::PhotoIntro:
+        if (keys & (Key::Back | Key::Extra))
+            screen = Screen::Menu;
+        else if (keys & Key::Confirm) {
+            studio.enter(now);
+            view.invalidate();
         }
         break;
     case Screen::Intro:
@@ -490,6 +521,27 @@ void loop() {
     const uint32_t now = millis();
     const uint32_t dt = now - previousTime;
     previousTime = now;
+    const uint8_t keys = hardware.buttons(now);
+    if (studio.active()) {
+        PhotoInput input;
+        input.up = hardware.upHeld();
+        input.down = hardware.downHeld();
+        input.shutter = keys & Key::Interact; // A
+        input.mood = keys & Key::Home;        // B takes precedence over global Home
+        input.exit = keys & Key::Extra;       // C
+        input.pause = keys & Key::Confirm;
+        if (studio.update(now, input))
+            shutter.start(now, shutterTone);
+        if (!studio.active()) {
+            shutter.stop(shutterTone);
+            screen = Screen::Menu;
+            view.invalidate();
+        } else {
+            shutter.tick(now, shutterTone);
+            view.drawPhotoStudio(now, studio);
+        }
+        return;
+    }
     hardware.pollSensors(now, sensors);
     sensors.tick(now);
     const bool shakeHome = screen == Screen::Home && !gravity.active;
@@ -508,7 +560,6 @@ void loop() {
         pet.update(now, sensors);
     }
     const Screen previous = screen;
-    const uint8_t keys = hardware.buttons(now);
     const DeviceInputs lb =
         lightboundInputs(sensors, storage.value.buttonsOnly, keys, hardware.aHeld());
     if (gravity.active) {
@@ -522,6 +573,10 @@ void loop() {
     }
     gravity.game.state = screen == Screen::Home ? GravityState::HOME : GravityState::GAME_SELECT;
     handleKeys(keys, now);
+    if (studio.active()) {
+        view.drawPhotoStudio(now, studio);
+        return;
+    }
     if (gravity.active)
         return;
     pollSerial(now);

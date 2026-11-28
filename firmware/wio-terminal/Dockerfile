@@ -20,6 +20,7 @@ RUN g++ -std=c++11 -Wall -Wextra -Werror -DECHO_STORAGE_HOST -I tests/storage-st
 RUN g++ -std=c++11 -Wall -Wextra -Werror -I include tests/interaction.cpp src/core/*.cpp -o /tmp/interaction-check && /tmp/interaction-check
 RUN g++ -std=c++11 -Wall -Wextra -Werror -fsanitize=address,undefined -I include tests/stability.cpp src/core/*.cpp src/game/GravityShift.cpp src/game/GravityLevels.cpp -o /tmp/stability-check && /tmp/stability-check
 RUN g++ -std=c++11 -Wall -Wextra -Werror -I include -I .pio/libdeps/seeed_wio_terminal/ArduinoJson/src tests/cloud_connect.cpp src/core/*.cpp -o /tmp/cloud-check && /tmp/cloud-check
+RUN g++ -std=c++11 -Wall -Wextra -Werror -fsanitize=address,undefined -I include tests/photo_studio.cpp src/core/*.cpp src/game/PhotoStudio.cpp -o /tmp/photo-check && /tmp/photo-check
 RUN pio run
 RUN mkdir /release && cp .pio/build/seeed_wio_terminal/firmware.bin .pio/build/seeed_wio_terminal/firmware.elf /release/
 

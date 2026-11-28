@@ -1,5 +1,6 @@
 #include "GravityApp.h"
 #include "EchoCore.h"
+#include "InputMode.h"
 namespace echo {
 void GravityApp::start() {
     if (store_.value.count >= 64) {
@@ -53,11 +54,13 @@ void GravityApp::tick(uint32_t now, uint32_t dt, uint8_t keys, bool cHeld, const
         if (keys & Key::Home)
             game.state = GravityState::LEVEL_SELECT;
         else if (keys & Key::Interact) {
-            store_.value.buttonsOnly = true;
+            selectInputMode(store_.value.buttonsOnly,InputMode::Joystick,sensors.ready());
             store_.save();
             game.resume();
-        } else if ((keys & Key::Confirm) && sensors.ready())
-            game.resume();
+        } else if ((keys & Key::Confirm) && sensors.ready()) {
+            selectInputMode(store_.value.buttonsOnly,InputMode::Tilt,true);
+            store_.save();game.resume();
+        }
     } else if (s == GravityState::PLAYING || s == GravityState::MOVING) {
         if (keys & Key::Home)
             game.pause();

@@ -118,7 +118,7 @@ void GravityView::draw(uint32_t now, const GravityShift &g, const ProgressStore 
                  (unsigned long)g.stats.instructions);
         lcd_.fillRect(0, 0, 320, 21, Ink);
         label(6, 7, line, Mint);
-        label(8, 226, "LEVEL TO REARM | B: PAUSE | HOLD C: RESET", White);
+        label(8,226,store.value.buttonsOnly?(store.healthy?"JOYSTICK | B: PAUSE | HOLD C: RESET":"JOYSTICK / UNSAVED | B: PAUSE"):(store.healthy?"TILT: REARM | B: PAUSE | HOLD C: RESET":"TILT / UNSAVED | B: PAUSE"),White);
         previous_ = g.position;
         return;
     }
@@ -145,8 +145,8 @@ void GravityView::draw(uint32_t now, const GravityShift &g, const ProgressStore 
         label(12, 191, "CENTER/A: START | LEFT/B: RETURN", White);
     } else if (state == GravityState::PAUSED || state == GravityState::SENSOR_ERROR) {
         label(12, 74, state == GravityState::PAUSED ? "PAUSED" : "SENSOR UNAVAILABLE", Violet, 2);
-        label(12, 114, "CENTER: RESUME (requires calibration)", White);
-        label(12, 141, "A: USE DIRECTION BUTTONS", Mint);
+        label(12, 114, "CENTER: TILT (calibrated)", White);
+        label(12, 141, "A: JOYSTICK (no IMU needed)", Mint);
         label(12, 169, "B: LEVELS | HOLD C: RESET", White);
     } else {
         label(12, 58, state == GravityState::GAME_COMPLETE ? "CORE RESTORED!" : "REGION COMPLETE",

@@ -2,6 +2,7 @@
 #include "View.h"
 #include "GravityApp.h"
 #include "WioCloud.h"
+#include "InputMode.h"
 #include <string.h>
 
 namespace {
@@ -11,6 +12,9 @@ View view(hardware.lcd);
 ProgressStore storage;
 GravityApp gravity(hardware.lcd,storage);
 Sensors sensors;
+ShakeDetector shake;
+bool wasShakeHome=false;
+uint32_t shakeSequence=0;
 Lightbound game;
 Pet pet;
 EventLog journal;
@@ -23,7 +27,7 @@ bool neutralSeen = false;
 char input[48];
 uint8_t inputSize = 0;
 bool overflow = false;
-enum class Trace : uint8_t { None, Accel, Light };
+enum class Trace : uint8_t { None, Accel, Light, Shake };
 Trace trace = Trace::None;
 uint32_t traceStart = 0, traceLast = 0;
 
@@ -46,8 +50,6 @@ void enterCalibration(uint32_t now, Screen next, bool restart) {
     afterCalibration = next;
     if (restart) {
         sensors.resetCalibration(now);
-        storage.value.buttonsOnly = false;
-        storage.save();
     }
     screen = Screen::Calibration;
 }
@@ -95,6 +97,10 @@ void handleKeys(uint8_t keys, uint32_t now) {
             }
             break;
         case Screen::Calibration:
+            if(sensors.ready()&&(keys&(Key::Confirm|Key::Interact))){
+                selectInputMode(storage.value.buttonsOnly,(keys&Key::Interact)?InputMode::Joystick:InputMode::Tilt,true);
+                storage.save();screen=afterCalibration;break;
+            }
             if (keys & Key::Back) screen = Screen::Menu;
             else if ((keys & Key::Confirm) && sensors.reading() != Reading::Sampling) sensors.capture(now);
             break;
@@ -167,8 +173,9 @@ void command(const char* line, uint32_t now) {
         Serial.println(cloud.lastStatus);
         return;
     }
+    if (!strcmp(line,"stop")) {trace=Trace::None;return;}
     if (!strcmp(line, "help")) {
-        Serial.println("help | status | test lcd | test accel | test light | calibrate | pair CODE | sync");
+        Serial.println("help | status | test lcd | test accel | test light | calibrate | test shake | stop | pair CODE | sync");
     } else if (!strcmp(line, "status")) {
         Serial.print(PetName); Serial.print(" "); Serial.println(Revision);
         Serial.print("LCD: "); Serial.print(hardware.lcd.width()); Serial.print("x");
@@ -177,6 +184,8 @@ void command(const char* line, uint32_t now) {
         Serial.print("calibration: "); Serial.println(calibrationName());
         printAccel();
         printLight();
+        Serial.print("calibration reason: ");Serial.println(calibrationErrorName(sensors.error()));
+        Serial.print("input mode: ");Serial.println(storage.value.buttonsOnly?"JOYSTICK":"TILT");
         Serial.print("SD: "); Serial.print(storage.healthy ? "saved" : "unavailable");
         Serial.print(" | pending device events: "); Serial.println(storage.value.count);
         if (gravity.active) {
@@ -206,8 +215,8 @@ void command(const char* line, uint32_t now) {
             enterCalibration(now, Screen::Home, true);
             Serial.println("Follow LCD prompts. Lay flat, then tilt right/down and record exposed/covered light.");
         }
-    } else if (!strcmp(line, "test accel") || !strcmp(line, "test light")) {
-        trace = !strcmp(line, "test accel") ? Trace::Accel : Trace::Light;
+    } else if (!strcmp(line, "test accel") || !strcmp(line, "test light") || !strcmp(line,"test shake")) {
+        trace = !strcmp(line,"test shake")?Trace::Shake:!strcmp(line, "test accel") ? Trace::Accel : Trace::Light;
         traceStart = now;
         traceLast = now-250;
     } else Serial.println("Unknown command. Enter help.");
@@ -229,11 +238,18 @@ void pollSerial(uint32_t now) {
         }
     }
     if (trace == Trace::None) return;
-    if (now - traceStart >= 4000) { trace = Trace::None; return; }
-    if (now - traceLast < 250) return;
+    if (now - traceStart >= (trace==Trace::Shake?60000u:4000u)) { trace = Trace::None; return; }
+    if (now - traceLast < (trace==Trace::Shake?150u:250u)) return;
     traceLast = now;
     if (trace == Trace::Accel) printAccel();
-    else printLight();
+    else if(trace==Trace::Light) printLight();
+    else {
+        printAccel();Serial.print("delta=");Serial.print(shake.metric(),3);
+        Serial.print(" events3s=");Serial.print(shake.events());
+        Serial.print(" level=");Serial.print(static_cast<uint8_t>(shake.level()));
+        Serial.print(" mood=");Serial.print(moodName(pet.mood()));
+        Serial.print(" mode=");Serial.println(storage.value.buttonsOnly?"JOYSTICK":"TILT");
+    }
 }
 }
 
@@ -254,6 +270,13 @@ void loop() {
     const uint32_t dt = now - previousTime;
     previousTime = now;
     hardware.pollSensors(now, sensors);
+    sensors.tick(now);
+    const bool shakeHome=screen==Screen::Home&&!gravity.active;
+    if(shakeHome!=wasShakeHome){shake.reset();pet.clearShake();wasShakeHome=shakeHome;shakeSequence=sensors.sequence;}
+    if(shakeHome&&shakeSequence!=sensors.sequence){
+        shakeSequence=sensors.sequence;
+        pet.reactToShake(shake.sample(now,sensors.raw,sensors.accelOk,true),now);
+    }
     if (now - petTime >= 20) {
         petTime = now;
         pet.update(now, sensors);
@@ -270,7 +293,6 @@ void loop() {
     handleKeys(keys, now);
     if (gravity.active) return;
     pollSerial(now);
-    if (screen == Screen::Calibration && sensors.ready()) screen = afterCalibration;
     if (screen == Screen::Game) {
         if (previous == Screen::Game) game.update(dt, sensors.dark());
         if (!sensors.ready()) neutralSeen = false;

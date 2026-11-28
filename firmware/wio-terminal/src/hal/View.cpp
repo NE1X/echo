@@ -103,11 +103,11 @@ void eyeFill(TFT_eSprite& target, const Point* outline, float cx, float cy, floa
 
 const char* calibrationTitle(Calibration stage) {
     switch (stage) {
-        case Calibration::Neutral: return "Lay the screen flat, face up";
-        case Calibration::Right: return "Tilt toward the screen RIGHT";
-        case Calibration::Down: return "Tilt toward the screen BOTTOM";
-        case Calibration::Bright: return "Expose rear light sensor";
-        case Calibration::Covered: return "Cover rear light sensor";
+        case Calibration::Neutral: return "LAY SCREEN FLAT";
+        case Calibration::Right: return "TILT SCREEN RIGHT";
+        case Calibration::Down: return "TILT SCREEN DOWN";
+        case Calibration::Bright: return "EXPOSE LIGHT SENSOR";
+        case Calibration::Covered: return "COVER LIGHT SENSOR";
         default: return "Calibration complete";
     }
 }
@@ -260,7 +260,8 @@ void View::draw(uint32_t now, Screen page, uint8_t choice, const Pet& pet, const
                 lcd_.fillRect(18, 168, 284, 36, Ink);
                 label(18, 172, moodName(pet.mood()), Violet);
                 const GameEvent* recent = log.recent();
-                if (recent && recent->result == Result::Won) {
+                if (*pet.shakeMessage(now)) label(18,190,pet.shakeMessage(now),Mint);
+                else if (recent && recent->result == Result::Won) {
                     snprintf(line, sizeof(line), "Last win: %lu steps / %lu s",
                              static_cast<unsigned long>(recent->movement_count),
                              static_cast<unsigned long>(recent->duration_ms/1000));
@@ -311,15 +312,19 @@ void View::draw(uint32_t now, Screen page, uint8_t choice, const Pet& pet, const
             break;
         case Screen::Calibration: {
             if (fresh) frame("SENSOR CALIBRATION", "CENTER: CAPTURE                      LEFT: BACK");
-            const int info = static_cast<int>(sensors.stage())*4 + static_cast<int>(sensors.reading());
-            if (fresh || info != lastInfo_) {
-                lastInfo_ = info;
-                lcd_.fillRect(18, 58, 284, 134, Ink);
-                label(18, 72, calibrationTitle(sensors.stage()), Mint, 1);
-                label(18, 100, "Hold still until the next instruction.", Text);
-                label(18, 121, "Tilt 20-40 deg, one edge at a time.", Muted);
-                if (sensors.reading() == Reading::Sampling) label(18, 153, "Sampling...", Violet);
-                if (sensors.reading() == Reading::Retry) label(18, 153, "Unstable / low contrast. Try again.", Violet);
+            if(fresh||now-lastStatus_>=100){
+                lastStatus_=now;
+                lcd_.fillRect(12,55,300,157,Ink);
+                label(12,60,calibrationTitle(sensors.stage()),Mint);
+                snprintf(line,sizeof(line),"STAGE %u/5  SAMPLE %u%%",(sensors.stage()==Calibration::Done?5u:static_cast<unsigned>(sensors.stage())),sensors.progress());
+                label(12,83,line,Text);
+                if(sensors.accelOk){snprintf(line,sizeof(line),"g x/y/z: %.2f %.2f %.2f",sensors.raw.x,sensors.raw.y,sensors.raw.z);label(12,105,line,Text);}
+                else label(12,105,"IMU UNAVAILABLE",Violet);
+                snprintf(line,sizeof(line),"ADC %u | DIR %s",sensors.rawLight,sensors.ready()?(sensors.direction()==Direction::Neutral?"NEUTRAL":sensors.direction()==Direction::Right?"RIGHT":sensors.direction()==Direction::Left?"LEFT":sensors.direction()==Direction::Up?"UP":"DOWN"):"UNCALIBRATED");
+                label(12,125,line,Muted);
+                label(12,148,sensors.reading()==Reading::Sampling?"SAMPLING: HOLD STILL":calibrationErrorName(sensors.error()),Violet);
+                label(12,172,sensors.ready()?"CENTER: TILT | A: JOYSTICK":"Set pose, then CENTER to sample.",Mint);
+                label(12,194,sensors.ready()?"Mode changes now; SD saves if writable.":"RIGHT/DOWN: lower that edge 20-40 deg.",Muted);
             }
             break;
         }

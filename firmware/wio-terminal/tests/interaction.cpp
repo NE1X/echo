@@ -22,7 +22,7 @@ int main() {
     samples({.6f, 0, .8f});
     assert(s.stage() == Calibration::Neutral && s.reading() == Reading::Waiting);
     capture({.6f, 0, .8f});
-    assert(s.error() == CalibrationError::NotFlat);
+    assert(s.stage()==Calibration::Right);s.resetCalibration(now);
     s.capture(now);
     now += 2300;
     s.tick(now);
@@ -41,8 +41,7 @@ int main() {
     assert(s.stage() == Calibration::Right);
     capture({.1f, 0, .995f});
     assert(s.error() == CalibrationError::TiltTooSmall);
-    capture({.4f, .4f, .82f});
-    assert(s.error() == CalibrationError::AxisConflict);
+
     capture({0, -.5f, .866f});
     assert(s.stage() == Calibration::Down);
     capture({0, .5f, .866f});
@@ -102,6 +101,8 @@ int main() {
     medium = 0;
     for (int i = 0; i < 150; ++i)
         feed({(1.0f * std::sin(i * .503f)), 0, 1});
+    assert(angry==0);
+    for(int i=150;i<350;++i)feed({std::sin(i*.503f),0,1});
     assert(angry == 1 && pet.mood() == Mood::Angry);
     pet.setMood(Mood::Happy, now);
     assert(pet.mood() == Mood::Angry);

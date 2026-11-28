@@ -1,3 +1,4 @@
+#include "UiText.h"
 #include "GravityView.h"
 #include <stdio.h>
 namespace echo {
@@ -6,10 +7,15 @@ constexpr uint16_t Ink = 0x0843, Wall = 0x1948, Edge = 0x31ad, Mint = 0x7ff7, Vi
                    Gold = 0xff4c, Red = 0xfaae, White = 0xe73f;
 }
 void GravityView::label(int x, int y, const char *s, uint16_t c, uint8_t size) {
-    lcd_.setTextColor(c, Ink);
-    lcd_.setTextSize(size);
-    lcd_.setCursor(x, y);
-    lcd_.print(s);
+    ui::drawText(
+        s, x, y, size, c, [&](int px, int py, uint16_t color) { lcd_.drawPixel(px, py, color); },
+        [&](int px, int py, int sz, char ch) {
+            lcd_.setTextColor(c);
+            lcd_.setTextSize(sz);
+            lcd_.setCursor(px, py);
+            char out[] = {ch, 0};
+            lcd_.print(out);
+        });
 }
 void GravityView::tile(uint8_t cell, const GravityShift &g, uint32_t now) {
     int x = 32 + (cell % 16) * 16, y = 24 + (cell / 16) * 16;
@@ -118,7 +124,12 @@ void GravityView::draw(uint32_t now, const GravityShift &g, const ProgressStore 
                  (unsigned long)g.stats.instructions);
         lcd_.fillRect(0, 0, 320, 21, Ink);
         label(6, 7, line, Mint);
-        label(8,226,store.value.buttonsOnly?(store.healthy?"JOYSTICK | B: PAUSE | HOLD C: RESET":"JOYSTICK / UNSAVED | B: PAUSE"):(store.healthy?"TILT: REARM | B: PAUSE | HOLD C: RESET":"TILT / UNSAVED | B: PAUSE"),White);
+        label(8, 226,
+              store.value.buttonsOnly ? (store.healthy ? "JOYSTICK | B: PAUSE | HOLD C: RESET"
+                                                       : "JOYSTICK / UNSAVED | B: PAUSE")
+                                      : (store.healthy ? "TILT: REARM | B: PAUSE | HOLD C: RESET"
+                                                       : "TILT / UNSAVED | B: PAUSE"),
+              White);
         previous_ = g.position;
         return;
     }

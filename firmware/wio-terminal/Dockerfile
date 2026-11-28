@@ -18,6 +18,7 @@ RUN g++ -std=c++11 -Wall -Wextra -Werror -I include tests/core.cpp src/core/*.cp
 RUN g++ -std=c++11 -Wall -Wextra -Werror -I include tests/gravity.cpp src/game/GravityShift.cpp src/game/GravityLevels.cpp -o /tmp/gravity-check && /tmp/gravity-check
 RUN g++ -std=c++11 -Wall -Wextra -Werror -DECHO_STORAGE_HOST -I tests/storage-stubs -I include tests/storage.cpp src/hal/ProgressStore.cpp src/game/GravityShift.cpp src/game/GravityLevels.cpp -o /tmp/storage-check && /tmp/storage-check
 RUN g++ -std=c++11 -Wall -Wextra -Werror -I include tests/interaction.cpp src/core/*.cpp -o /tmp/interaction-check && /tmp/interaction-check
+RUN g++ -std=c++11 -Wall -Wextra -Werror -fsanitize=address,undefined -I include tests/stability.cpp src/core/*.cpp src/game/GravityShift.cpp src/game/GravityLevels.cpp -o /tmp/stability-check && /tmp/stability-check
 RUN pio run
 RUN mkdir /release && cp .pio/build/seeed_wio_terminal/firmware.bin .pio/build/seeed_wio_terminal/firmware.elf /release/
 

@@ -55,6 +55,7 @@ void WioHAL::pollSensors(uint32_t now, Sensors& sensors) {
         lastProbe_ = now;
         if (!isLis(address_)) { address_ = 0; accelValid_ = false; }
     }
+    sensors.imuAvailable=address_!=0;
     sensors.sample(now, accel_, accelValid_, analogRead(WIO_LIGHT));
 }
 

@@ -139,4 +139,5 @@ int main(int argc, char** argv) {
     OfflineCloudClient client;
     assert(client.state() == NetworkState::Offline && !client.uploadGame({}));
     std::cout << "Host checks passed: 62 moves, both gates, timer, calibration, hysteresis, log, moods and offline transport.\n";
+    return 0;
 }

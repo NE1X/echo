@@ -15,6 +15,7 @@ void Sensors::tick(uint32_t now) {
         fail(CalibrationError::SamplingTimeout);
 }
 void Sensors::resetCalibration(uint32_t now) {
+    tiltCalibrated_ = lightCalibrated_ = tiltOnly_ = false;
     stage_ = Calibration::Neutral;
     dark_ = false;
     direction_ = candidate_ = Direction::Neutral;
@@ -26,6 +27,23 @@ void Sensors::resetCalibration(uint32_t now) {
     x_ = y_ = 0;
 }
 
+void Sensors::resetTiltCalibration(uint32_t now) {
+    const bool light = lightCalibrated_;
+    const uint16_t b = bright_, c = covered_;
+    resetCalibration(now);
+    lightCalibrated_ = light;
+    bright_ = b;
+    covered_ = c;
+    tiltOnly_ = true;
+}
+void Sensors::resetLightCalibration(uint32_t now) {
+    stage_ = Calibration::Bright;
+    reading_ = Reading::Waiting;
+    count_ = 0;
+    error_ = CalibrationError::None;
+    captureStart_ = now;
+    lightCalibrated_ = false;
+}
 void Sensors::capture(uint32_t now) {
     if (stage_ == Calibration::Idle || stage_ == Calibration::Done)
         return;
@@ -50,7 +68,7 @@ void Sensors::sample(uint32_t now, Acceleration accel, bool valid, uint16_t ligh
     }
     tick(now);
     rawLight = light;
-    raw = accel;
+    raw = valid ? accel : Acceleration{};
     accelOk = valid;
     if (!initialized_ && valid) {
         initialized_ = true;
@@ -80,10 +98,11 @@ void Sensors::sample(uint32_t now, Acceleration accel, bool valid, uint16_t ligh
                 finishCapture();
         }
     }
-    const float axes[] = {filter_.x - zero_.x, filter_.y - zero_.y, filter_.z - zero_.z};
-    x_ = valid ? xSign_ * axes[xAxis_] : 0;
-    y_ = valid ? ySign_ * axes[yAxis_] : 0;
-    if (stage_ == Calibration::Done && std::abs(int(bright_) - int(covered_)) >= MinimumLightSpan) {
+    Acceleration delta{filter_.x - zero_.x, filter_.y - zero_.y, filter_.z - zero_.z};
+    x_ =
+        valid && tiltCalibrated_ ? delta.x * right_.x + delta.y * right_.y + delta.z * right_.z : 0;
+    y_ = valid && tiltCalibrated_ ? delta.x * down_.x + delta.y * down_.y + delta.z * down_.z : 0;
+    if (lightCalibrated_ && std::abs(int(bright_) - int(covered_)) >= MinimumLightSpan) {
         const float scaled = (lightFilter_ - covered_) * 1000 / (int(bright_) - int(covered_));
         lightLevel_ = static_cast<uint16_t>(std::max(0.0f, std::min(1000.0f, scaled)));
         if (lightLevel_ < DarkBelow)
@@ -109,6 +128,7 @@ void Sensors::finishCapture() {
             stage_ = Calibration::Covered;
         } else if (std::abs(int(bright_) - int(level)) >= MinimumLightSpan) {
             covered_ = level;
+            lightCalibrated_ = true;
             stage_ = Calibration::Done;
         } else {
             fail(CalibrationError::LightContrastLow);
@@ -123,53 +143,39 @@ void Sensors::finishCapture() {
             return;
         }
         if (stage_ == Calibration::Neutral) {
-            float axes[] = {std::abs(average[0]), std::abs(average[1]), std::abs(average[2])};
-            uint8_t normal = std::max_element(axes, axes + 3) - axes;
-            if (axes[normal] < 0.9f) {
-                fail(CalibrationError::NotFlat);
-                return;
-            }
-            for (uint8_t i = 0; i < 3; ++i)
-                if (i != normal && axes[i] > 0.25f) {
-                    fail(CalibrationError::NotFlat);
-                    return;
-                }
+            // The user confirms screen-up flat. No assumption that the IMU normal is Z.
             zero_ = {average[0], average[1], average[2]};
+            const float len = std::sqrt(length2);
+            normal_ = {zero_.x / len, zero_.y / len, zero_.z / len};
             stage_ = Calibration::Right;
         } else {
-            const float delta[] = {average[0] - zero_.x, average[1] - zero_.y,
-                                   average[2] - zero_.z};
-            // In the neutral screen-up pose the gravity axis is not an input axis.
-            const float neutral[] = {std::abs(zero_.x), std::abs(zero_.y), std::abs(zero_.z)};
-            const uint8_t normal = std::max_element(neutral, neutral + 3) - neutral;
-            int axis = -1;
-            for (uint8_t i = 0; i < 3; ++i)
-                if (i != normal && (axis < 0 || std::abs(delta[i]) > std::abs(delta[axis])))
-                    axis = i;
-            if (std::abs(delta[axis]) < 0.25f) {
+            Acceleration d{average[0] - zero_.x, average[1] - zero_.y, average[2] - zero_.z};
+            float dot = d.x * normal_.x + d.y * normal_.y + d.z * normal_.z;
+            d = {d.x - dot * normal_.x, d.y - dot * normal_.y, d.z - dot * normal_.z};
+            float length = std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z);
+            if (!std::isfinite(length) || length < .25f) {
                 fail(CalibrationError::TiltTooSmall);
                 return;
             }
-            for (uint8_t i = 0; i < 3; ++i)
-                if (i != normal && i != axis &&
-                    std::abs(delta[i]) > std::abs(delta[axis]) * 0.55f) {
+            if (stage_ == Calibration::Right) {
+                right_ = {d.x / length, d.y / length, d.z / length};
+                stage_ = Calibration::Down;
+            } else {
+                float cross = d.x * right_.x + d.y * right_.y + d.z * right_.z;
+                if (std::abs(cross) > length * .55f) {
+                    fail(cross < 0 ? CalibrationError::WrongDirection
+                                   : CalibrationError::AxisConflict);
+                    return;
+                }
+                d = {d.x - cross * right_.x, d.y - cross * right_.y, d.z - cross * right_.z};
+                length = std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z);
+                if (!std::isfinite(length) || length < .25f) {
                     fail(CalibrationError::AxisConflict);
                     return;
                 }
-            if (stage_ == Calibration::Down && axis == xAxis_) {
-                fail(delta[axis] * xSign_ < 0 ? CalibrationError::WrongDirection
-                                              : CalibrationError::AxisConflict);
-                return;
-            }
-            const int8_t sign = delta[axis] > 0 ? 1 : -1;
-            if (stage_ == Calibration::Right) {
-                xAxis_ = axis;
-                xSign_ = sign;
-                stage_ = Calibration::Down;
-            } else {
-                yAxis_ = axis;
-                ySign_ = sign;
-                stage_ = Calibration::Bright;
+                down_ = {d.x / length, d.y / length, d.z / length};
+                tiltCalibrated_ = true;
+                stage_ = tiltOnly_ ? Calibration::Done : Calibration::Bright;
             }
         }
     }
@@ -180,7 +186,7 @@ void Sensors::finishCapture() {
 }
 
 void Sensors::updateDirection(uint32_t now) {
-    if (!ready()) {
+    if (!tiltReady()) {
         direction_ = candidate_ = Direction::Neutral;
         return;
     }

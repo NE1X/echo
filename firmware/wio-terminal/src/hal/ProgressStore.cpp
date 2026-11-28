@@ -72,12 +72,15 @@ bool ProgressStore::save() {
         healthy = false;
         return false;
     }
+    const uint32_t previousGeneration = value.generation, previousChecksum = value.checksum;
     ++value.generation;
     value.checksum = crc(value);
     const char *path = value.generation % 2 ? "/echo-a.dat" : "/echo-b.dat";
     SD.remove(path);
     File f = SD.open(path, FILE_WRITE);
     if (!f) {
+        value.generation = previousGeneration;
+        value.checksum = previousChecksum;
         healthy = false;
         return false;
     }
@@ -85,6 +88,12 @@ bool ProgressStore::save() {
     f.flush();
     f.close();
     healthy = ok && read(path, scratch) && scratch.generation == value.generation;
+    if (!healthy) {
+        // Invalidate the attempted alternate slot, preserving the previous generation.
+        SD.remove(path);
+        value.generation = previousGeneration;
+        value.checksum = previousChecksum;
+    }
     return healthy;
 }
 bool ProgressStore::complete(const GravityShift &game) {

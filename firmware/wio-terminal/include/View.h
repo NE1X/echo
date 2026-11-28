@@ -3,6 +3,7 @@
 #include "EchoCore.h"
 #include "CloudClient.h"
 #include "DeviceInputs.h"
+#include "RenderHealth.h"
 
 namespace echo {
 enum class Screen : uint8_t {
@@ -17,6 +18,12 @@ enum class Screen : uint8_t {
     LcdTest
 };
 
+struct NetworkPanel {
+    const char *wifi, *server, *pair, *result;
+    bool heartbeat;
+    int http;
+};
+
 class View {
   public:
     explicit View(TFT_eSPI &lcd) : lcd_(lcd), face_(&lcd) {}
@@ -27,7 +34,7 @@ class View {
     }
     void draw(uint32_t now, Screen page, uint8_t choice, const Pet &pet, const Sensors &sensors,
               const Lightbound &game, const EventLog &log, NetworkState network,
-              const DeviceInputs *inputs = nullptr);
+              const DeviceInputs *inputs = nullptr, const NetworkPanel *panel = nullptr);
     uint32_t frames() const {
         return frames_;
     }
@@ -41,8 +48,15 @@ class View {
         return renderErrors_;
     }
     bool lightweight() const {
-        return lightweight_;
+        return renderHealth_.lightweight();
     }
+    RenderMode renderMode() const {
+        return renderHealth_.mode();
+    }
+    RenderFault renderFault() const {
+        return renderHealth_.fault();
+    }
+    void networkBusy(const char *message);
     bool faceReady() const {
         return faceReady_;
     }
@@ -52,8 +66,8 @@ class View {
     TFT_eSprite face_;
     uint32_t frames_ = 0, maxRender_ = 0, renderErrors_ = 0;
     uint64_t renderTotal_ = 0;
-    bool lightweight_ = false;
-    void recordFrame(uint32_t us);
+    RenderHealth renderHealth_;
+    void recordFrame(uint32_t now, uint32_t us);
     bool faceReady_ = false;
     Screen page_ = Screen::LcdTest;
     uint32_t lastFrame_ = 0, lastStatus_ = 0, lastSeconds_ = UINT32_MAX;

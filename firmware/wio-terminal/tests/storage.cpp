@@ -29,8 +29,12 @@ int main() {
     assert(reboot.value.unlocked == 2);
     assert(reboot.value.events[0].sequence == store.value.events[0].sequence);
     fs::failAfter = 16;
+    const auto persistedGeneration = store.value.generation;
     assert(!store.complete(g));
     assert(store.value.count == 1);
+    assert(store.value.generation == persistedGeneration);
+    assert(!store.complete(g)); // repeated failures must not alternate over the valid slot
+    assert(store.value.generation == persistedGeneration);
     ProgressStore afterFailure;
     assert(afterFailure.begin());
     assert(afterFailure.value.count == 1);

@@ -162,6 +162,10 @@ void handleKeys(uint8_t keys, uint32_t now) {
         }
         break;
     case Screen::Diagnostics:
+        if (keys & Key::Interact) {
+            command("wifi connect", now);
+            break;
+        }
         if (keys & Key::Extra) {
             command("sync", now);
             break;
@@ -228,25 +232,36 @@ void printLight() {
 }
 
 void command(const char *line, uint32_t now) {
-    if (!strncmp(line, "pair ", 5) || !strcmp(line, "sync")) {
+    bool pair = !strncmp(line, "pair ", 5);
+    bool sync = !strcmp(line, "sync");
+    bool connect = !strcmp(line, "wifi connect");
+    bool test = !strcmp(line, "cloud test");
+    bool wifiStatus = !strcmp(line, "wifi status");
+    if (wifiStatus || !strcmp(line, "cloud status")) {
+        if (wifiStatus && !gravity.active && screen == Screen::Diagnostics)
+            cloud.refreshWifi();
+        cloud.printStatus();
+        return;
+    }
+    if (pair || sync || connect || test) {
         if (gravity.active || screen != Screen::Diagnostics) {
             Serial.println("Open DEVICE STATUS before explicit networking.");
             return;
         }
-        hardware.lcd.fillRect(12, 170, 300, 32, 0x0843);
-        hardware.lcd.setCursor(12, 174);
-        hardware.lcd.setTextColor(0xffff);
-        hardware.lcd.print("NETWORK BUSY / EXPLICIT SYNC");
-        bool ok = false;
-        if (!strncmp(line, "pair ", 5))
+        view.networkBusy(pair ? "PAIRING" : sync ? "SYNCING" : "WIFI CONNECTING");
+        bool ok;
+        if (pair)
             ok = cloud.pair(line + 5);
+        else if (connect)
+            ok = cloud.connectWifi();
+        else if (test)
+            ok = cloud.testServer();
         else {
             CloudSnapshot snapshot{};
             ok = cloud.sync(snapshot);
         }
-        Serial.print(ok ? "Cloud operation complete. HTTP "
-                        : "Cloud operation pending/failed. HTTP ");
-        Serial.println(cloud.lastStatus);
+        Serial.println(ok ? "Operation complete" : "Operation not complete; see diagnostic code");
+        cloud.printStatus();
         view.invalidate();
         return;
     }
@@ -256,7 +271,8 @@ void command(const char *line, uint32_t now) {
     }
     if (!strcmp(line, "help")) {
         Serial.println("help | status | test lcd | test accel | test light | calibrate "
-                       "[tilt/light] | test shake | test perf | stop | pair CODE | sync");
+                       "[tilt/light] | test shake | test perf | stop | pair CODE | sync | wifi "
+                       "status | wifi connect | cloud status | cloud test");
     } else if (!strcmp(line, "status")) {
         Serial.print(PetName);
         Serial.print(" ");
@@ -422,7 +438,11 @@ void pollSerial(uint32_t now) {
         Serial.print(" renderFaults=");
         Serial.print(view.renderErrors());
         Serial.print(" fallback=");
-        Serial.println(view.lightweight());
+        Serial.print(view.lightweight());
+        Serial.print(" renderMode=");
+        Serial.print(static_cast<int>(view.renderMode()));
+        Serial.print(" renderReason=");
+        Serial.println(static_cast<int>(view.renderFault()));
         return;
     }
     if (trace == Trace::Accel)
@@ -518,6 +538,8 @@ void loop() {
         }
     } else if (screen == Screen::Results && now - winTime >= 5000)
         goHome(now);
-    view.draw(now, screen, menuItem, pet, sensors, game, journal, cloud.state(), &lb);
+    const NetworkPanel panel{cloud.wifiLabel(),   cloud.serverLabel(),        cloud.pairLabel(),
+                             cloud.resultLabel(), cloud.heartbeatRecent(now), cloud.lastStatus};
+    view.draw(now, screen, menuItem, pet, sensors, game, journal, cloud.state(), &lb, &panel);
     // Network RPC is explicit in Diagnostics, never part of the animation loop.
 }

@@ -25,12 +25,12 @@ void Pet::reactToShake(ShakeLevel level, uint32_t now) {
     shakeHeld_ = true;
     shakeSince_ = now;
     shakeDuration_ = level == ShakeLevel::Angry ? ShakeConfig::AngryMs : 1700;
-    mood_ = level == ShakeLevel::Angry ? Mood::Angry : Mood::Surprised;
+    mood_ = level == ShakeLevel::Angry ? Mood::Angry : Mood::Curious;
     moodSince_ = lastInteraction_ = now;
 }
 const char *Pet::shakeMessage(uint32_t now) const {
     return shakeHeld_ && now - shakeSince_ < shakeDuration_
-               ? (mood_ == Mood::Angry ? "Stop shaking me!" : "Whoa!")
+               ? (mood_ == Mood::Angry ? "Stop shaking me!" : "Hmm?")
                : "";
 }
 

@@ -42,19 +42,20 @@ const char *calibrationTitle(Calibration stage) {
 }
 } // namespace
 
-void View::recordFrame(uint32_t us) {
+void View::recordFrame(uint32_t now, uint32_t us) {
     ++frames_;
     renderTotal_ += us;
     if (us > maxRender_)
         maxRender_ = us;
-    if (us > 50000) {
+    if (us > 50000)
         ++renderErrors_;
-        lightweight_ = true;
-    }
+    renderHealth_.record(now, us);
 }
 void View::begin() {
     face_.setColorDepth(16);
     faceReady_ = face_.createSprite(FaceWidth, FaceHeight) != nullptr;
+    if (!faceReady_)
+        renderHealth_.degrade(0, RenderFault::Allocation);
 }
 
 void View::label(int x, int y, const char *text, uint16_t color, uint8_t size) {
@@ -69,6 +70,11 @@ void View::label(int x, int y, const char *text, uint16_t color, uint8_t size) {
         });
 }
 
+void View::networkBusy(const char *message) {
+    lcd_.fillRect(18, 182, 284, 26, Ink);
+    label(18, 185, message, Mint);
+}
+
 void View::frame(const char *title, const char *footer) {
     lcd_.fillScreen(Ink);
     lcd_.setTextWrap(false);
@@ -80,6 +86,7 @@ void View::frame(const char *title, const char *footer) {
 
 void View::petFace(uint32_t now, const Pet &pet) {
     const uint32_t started = micros();
+    renderHealth_.prepare(now);
     bool invalid = !std::isfinite(pet.gazeX()) || !std::isfinite(pet.gazeY()) ||
                    !std::isfinite(pet.openness(now)) ||
                    static_cast<uint8_t>(pet.mood()) >= static_cast<uint8_t>(Mood::Count);
@@ -98,8 +105,18 @@ void View::petFace(uint32_t now, const Pet &pet) {
     for (float v : colors_)
         invalid = invalid || v < 0 || v > 255;
     if (invalid) {
+        // Repair transition state before the next full render probe.
+        width_ = 44;
+        height_ = 49;
+        radius_ = 18;
+        tilt_ = curious_ = 0;
+        colors_[0] = 137;
+        colors_[1] = 217;
+        colors_[2] = 255;
+        for (float &weight : weights_)
+            weight = 0;
         ++renderErrors_;
-        lightweight_ = true;
+        renderHealth_.degrade(now, RenderFault::Geometry);
     }
     if (!faceReady_) {
         lcd_.fillRect(FaceX, FaceY, FaceWidth, FaceHeight, FaceInk);
@@ -108,13 +125,13 @@ void View::petFace(uint32_t now, const Pet &pet) {
         ++renderErrors_;
         return;
     }
-    if (lightweight_) {
+    if (renderHealth_.lightweight() && renderHealth_.fault() != RenderFault::Slow) {
         face_.fillSprite(FaceInk);
         int h = invalid ? 24 : (std::max)(3, int(30 * pet.openness(now)));
         face_.fillRoundRect(36, 35, 38, h, 8, Mint);
         face_.fillRoundRect(118, 35, 38, h, 8, Mint);
         face_.pushSprite(FaceX, FaceY);
-        recordFrame(micros() - started);
+        recordFrame(now, micros() - started);
         return;
     }
     const Style &style = Styles[static_cast<uint8_t>(pet.mood())];
@@ -145,15 +162,16 @@ void View::petFace(uint32_t now, const Pet &pet) {
         Point outline[EyeVertices];
         eyePath(outline, width_ + .65f * breath, h, radius_, tilt_ * sign, sign, weights_);
         const float halo = 1 - .4f * weights_[2];
-        if (!eyeFill(outline, eyeX, eyeY, 1 + .12f * halo, tint(.21f * halo),
+        if (!renderHealth_.lightweight() &&
+            !eyeFill(outline, eyeX, eyeY, 1 + .12f * halo, tint(.21f * halo),
                      [&](int x, int y, int w, uint16_t c) { face_.drawFastHLine(x, y, w, c); })) {
             ++renderErrors_;
-            lightweight_ = true;
+            renderHealth_.degrade(now, RenderFault::Geometry);
         }
         if (!eyeFill(outline, eyeX, eyeY, 1, tint(1 - .18f * weights_[2]),
                      [&](int x, int y, int w, uint16_t c) { face_.drawFastHLine(x, y, w, c); })) {
             ++renderErrors_;
-            lightweight_ = true;
+            renderHealth_.degrade(now, RenderFault::Geometry);
         }
     }
     for (int x = -8; x <= 8; ++x) {
@@ -161,7 +179,7 @@ void View::petFace(uint32_t now, const Pet &pet) {
         face_.drawFastVLine(160 - FaceX + x, y, 2, tint(.37f + .32f * weights_[0]));
     }
     face_.pushSprite(FaceX, FaceY);
-    recordFrame(micros() - started);
+    recordFrame(now, micros() - started);
 }
 
 void View::tile(Cell p, bool dark) {
@@ -237,7 +255,7 @@ void View::maze(const Lightbound &game, bool dark, bool fresh) {
 
 void View::draw(uint32_t now, Screen page, uint8_t choice, const Pet &pet, const Sensors &sensors,
                 const Lightbound &game, const EventLog &log, NetworkState network,
-                const DeviceInputs *inputs) {
+                const DeviceInputs *inputs, const NetworkPanel *panel) {
     const bool modeChanged =
         inputs && (joystick_ != inputs->joystick || assisted_ != inputs->assisted);
     if (inputs) {
@@ -253,19 +271,19 @@ void View::draw(uint32_t now, Screen page, uint8_t choice, const Pet &pet, const
     case Screen::Home:
         if (fresh) {
             frame(PetName, "CENTER: GAMES       A: INTERACT       C: STATUS");
-            label(223, 22, network == NetworkState::Offline ? "LOCAL / OFFLINE" : "CLOUD", Mint);
+            label(223, 22, network == NetworkState::Offline ? "LOCAL / OFFLINE" : "TLS OK", Mint);
             lcd_.fillRect(FaceX, FaceY, FaceWidth, FaceHeight, FaceInk);
             if (!faceReady_)
                 label(89, 104, "Face buffer unavailable", Violet);
         }
-        if (fresh || now - lastFrame_ >= 75) {
+        if (fresh || now - lastFrame_ >= renderHealth_.interval()) {
             lastFrame_ = now;
             petFace(now, pet);
         }
         if (fresh || lastInfo_ != static_cast<int>(pet.mood()) || now - lastStatus_ >= 350) {
             lcd_.fillRect(222, 22, 98, 9, Ink);
             label(223, 22,
-                  network == NetworkState::Online       ? "CLOUD"
+                  network == NetworkState::Online       ? "TLS OK"
                   : network == NetworkState::Connecting ? "CONNECTING"
                                                         : "LOCAL/OFFLINE",
                   Mint);
@@ -379,10 +397,10 @@ void View::draw(uint32_t now, Screen page, uint8_t choice, const Pet &pet, const
     }
     case Screen::Diagnostics:
         if (fresh)
-            frame("DEVICE STATUS", "CENTER: LCD   C: SYNC   LEFT: BACK");
+            frame("DEVICE STATUS", "CENTER: LCD  A: WIFI  C: SYNC");
         if (fresh || now - lastStatus_ >= 250) {
             lastStatus_ = now;
-            lcd_.fillRect(18, 56, 284, 140, Ink);
+            lcd_.fillRect(18, 56, 284, 153, Ink);
             snprintf(line, sizeof(line), "v%s | 320x240 RGB565 | LOCAL", Revision);
             label(18, 63, line, Violet);
             snprintf(line, sizeof(line), "IMU %s | TILT %s | LIGHT %s",
@@ -400,12 +418,21 @@ void View::draw(uint32_t now, Screen page, uint8_t choice, const Pet &pet, const
                      sensors.lightCalibrated() ? (sensors.dark() ? "DARK" : "LIGHT")
                                                : "UNCALIBRATED");
             label(18, 125, line, Text);
-            snprintf(line, sizeof(line), "Local events in RAM: %u", log.size());
-            label(18, 148, line, Muted);
             snprintf(line, sizeof(line), "DIR %s | MODE %s", directionName(sensors.direction()),
                      joystick_ ? "JOYSTICK" : "TILT");
-            label(18, 162, line, Mint);
-            label(18, 174, "USB: help / test perf / sync", Muted);
+            label(18, 143, line, Mint);
+            if (panel) {
+                label(18, 157, panel->wifi, Mint);
+                label(158, 157, panel->server, Muted);
+                label(18, 173, panel->pair, Text);
+                label(158, 173, panel->heartbeat ? "HEARTBEAT RECENT" : "NO RECENT HEARTBEAT",
+                      Text);
+                label(18, 190, panel->result, Violet);
+                if (panel->http) {
+                    snprintf(line, sizeof(line), "HTTP %d", panel->http);
+                    label(248, 190, line, Muted);
+                }
+            }
         }
         break;
     case Screen::LcdTest:

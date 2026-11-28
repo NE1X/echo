@@ -15,13 +15,6 @@ constexpr uint16_t Edge = rgb(34, 42, 71), Floor = rgb(12, 19, 38), Text = rgb(2
 constexpr uint16_t Muted = rgb(127, 149, 180), Violet = rgb(189, 157, 255),
                    Mint = rgb(106, 239, 214);
 
-struct Style {
-    float width, height, radius, tilt;
-    uint8_t r, g, b;
-};
-constexpr Style Styles[] = {{44, 49, 18, 0, 137, 217, 255},      {44, 40, 20, 0, 140, 235, 212},
-                            {40, 56, 18, -0.10f, 189, 157, 255}, {49, 28, 11, 0, 255, 131, 156},
-                            {48, 14, 10, 0, 139, 149, 198},      {38, 65, 19, 0, 255, 217, 149}};
 using namespace face;
 
 const char *calibrationTitle(Calibration stage) {
@@ -85,100 +78,79 @@ void View::frame(const char *title, const char *footer) {
 }
 
 void View::petFace(uint32_t now, const Pet &pet) {
+    transitionFace(homeFace_, pet.mood());
+    homeFace_.gazeX = pet.gazeX();
+    homeFace_.gazeY = pet.gazeY();
+    homeFace_.openness = pet.openness(now);
+    homeFace_.breath = sinf((now % 3800) * .00165347f);
+    paintFace(now, homeFace_, FaceY, false);
+    if (!validFace(homeFace_))
+        homeFace_ = FaceFrame{};
+}
+
+void View::paintFace(uint32_t now, const FaceFrame &f, int top, bool studio) {
     const uint32_t started = micros();
     renderHealth_.prepare(now);
-    bool invalid = !std::isfinite(pet.gazeX()) || !std::isfinite(pet.gazeY()) ||
-                   !std::isfinite(pet.openness(now)) ||
-                   static_cast<uint8_t>(pet.mood()) >= static_cast<uint8_t>(Mood::Count);
-    invalid = invalid || !std::isfinite(width_) || !std::isfinite(height_) ||
-              !std::isfinite(radius_) || !std::isfinite(tilt_) || !std::isfinite(curious_);
-    for (float v : weights_)
-        invalid = invalid || !std::isfinite(v);
-    for (float v : colors_)
-        invalid = invalid || !std::isfinite(v);
-    invalid = invalid || width_ < 1 || width_ > 100 || height_ < 1 || height_ > 100 ||
-              radius_ < 0 || radius_ > 50 || fabsf(tilt_) > 2 || fabsf(curious_) > 1 ||
-              fabsf(pet.gazeX()) > 32 || fabsf(pet.gazeY()) > 32 || pet.openness(now) < 0 ||
-              pet.openness(now) > 1;
-    for (float v : weights_)
-        invalid = invalid || v < 0 || v > 1.01f;
-    for (float v : colors_)
-        invalid = invalid || v < 0 || v > 255;
-    if (invalid) {
-        // Repair transition state before the next full render probe.
-        width_ = 44;
-        height_ = 49;
-        radius_ = 18;
-        tilt_ = curious_ = 0;
-        colors_[0] = 137;
-        colors_[1] = 217;
-        colors_[2] = 255;
-        for (float &weight : weights_)
-            weight = 0;
+    const bool invalid = !validFace(f);
+    if (invalid && faceReady_) {
         ++renderErrors_;
         renderHealth_.degrade(now, RenderFault::Geometry);
     }
     if (!faceReady_) {
-        lcd_.fillRect(FaceX, FaceY, FaceWidth, FaceHeight, FaceInk);
-        lcd_.fillRoundRect(100, 80, 38, 32, 12, Mint);
-        lcd_.fillRoundRect(182, 80, 38, 32, 12, Mint);
+        lcd_.fillRect(FaceX, top, FaceWidth, FaceHeight, FaceInk);
+        lcd_.fillRoundRect(100, top + 29, 38, 32, 12, Mint);
+        lcd_.fillRoundRect(182, top + 29, 38, 32, 12, Mint);
         ++renderErrors_;
         return;
     }
-    if (renderHealth_.lightweight() && renderHealth_.fault() != RenderFault::Slow) {
-        face_.fillSprite(FaceInk);
-        int h = invalid ? 24 : (std::max)(3, int(30 * pet.openness(now)));
-        face_.fillRoundRect(36, 35, 38, h, 8, Mint);
-        face_.fillRoundRect(118, 35, 38, h, 8, Mint);
-        face_.pushSprite(FaceX, FaceY);
+    face_.fillSprite(FaceInk);
+    if (invalid || (renderHealth_.lightweight() && renderHealth_.fault() != RenderFault::Slow)) {
+        const int height = invalid ? 24 : (std::max)(3, int(30 * f.openness));
+        face_.fillRoundRect(36, 35, 38, height, 8, Mint);
+        face_.fillRoundRect(118, 35, 38, height, 8, Mint);
+        face_.pushSprite(FaceX, top);
         recordFrame(now, micros() - started);
         return;
     }
-    const Style &style = Styles[static_cast<uint8_t>(pet.mood())];
-    width_ += .23f * (style.width - width_);
-    height_ += .23f * (style.height - height_);
-    radius_ += .23f * (style.radius - radius_);
-    tilt_ += .23f * (style.tilt - tilt_);
-    curious_ += .23f * ((pet.mood() == Mood::Curious ? .25f : 0) - curious_);
-    const float target[] = {float(style.r), float(style.g), float(style.b)};
-    for (int i = 0; i < 3; ++i)
-        colors_[i] += .23f * (target[i] - colors_[i]);
-    const Mood shapes[] = {Mood::Happy, Mood::Angry, Mood::Sleepy};
-    for (int i = 0; i < 3; ++i)
-        weights_[i] += .23f * ((pet.mood() == shapes[i] ? 1.0f : 0) - weights_[i]);
-    const float breath = sinf((now % 3800) * .00165347f);
-    const float lift = weights_[0] * -2.5f * fabsf(breath);
-    const float eyeY = 102 - FaceY + pet.gazeY() + 1.5f * breath + lift;
+
+    const float smile = (std::max)(f.weights[0], f.smile);
+    const float lift = f.weights[0] * -2.5f * fabsf(f.breath);
+    const float eyeY = 51 + (f.gazeY + 1.5f * f.breath + lift - .9f * f.smile) * f.zoom;
     const auto tint = [&](float strength) {
-        return rgb(9 + (colors_[0] - 9) * strength, 17 + (colors_[1] - 17) * strength,
-                   30 + (colors_[2] - 30) * strength);
+        return rgb(9 + (f.colors[0] - 9) * strength, 17 + (f.colors[1] - 17) * strength,
+                   30 + (f.colors[2] - 30) * strength);
     };
-    face_.fillSprite(FaceInk);
+    const auto span = [&](int x, int y, int width, uint16_t color) {
+        face_.drawFastHLine(x, y, width, color);
+    };
     for (int side = 0; side < 2; ++side) {
         const int sign = side ? -1 : 1;
-        const float eyeX = 160 - FaceX - 43 * sign + pet.gazeX();
-        const float h =
-            fmaxf(2, (height_ + breath) * pet.openness(now) * (side ? 1 - curious_ : 1));
+        const float eyeX = FaceWidth / 2 + (-43 * sign + f.gazeX) * f.zoom;
+        const float h = fmaxf(2, (f.height + f.breath) * f.openness * (1 - .12f * f.smile) *
+                                    (side ? 1 - f.curious : 1));
         Point outline[EyeVertices];
-        eyePath(outline, width_ + .65f * breath, h, radius_, tilt_ * sign, sign, weights_);
-        const float halo = 1 - .4f * weights_[2];
+        eyePath(outline, f.width + .65f * f.breath, h, f.radius, f.tilt * sign + f.poseTilt, sign,
+                f.weights);
+        const float halo = 1 - .4f * f.weights[2];
         if (!renderHealth_.lightweight() &&
-            !eyeFill(outline, eyeX, eyeY, 1 + .12f * halo, tint(.21f * halo),
-                     [&](int x, int y, int w, uint16_t c) { face_.drawFastHLine(x, y, w, c); })) {
+            !eyeFill(outline, eyeX, eyeY, f.zoom * (1 + .12f * halo), tint(.21f * halo), span)) {
             ++renderErrors_;
             renderHealth_.degrade(now, RenderFault::Geometry);
         }
-        if (!eyeFill(outline, eyeX, eyeY, 1, tint(1 - .18f * weights_[2]),
-                     [&](int x, int y, int w, uint16_t c) { face_.drawFastHLine(x, y, w, c); })) {
+        if (!eyeFill(outline, eyeX, eyeY, f.zoom, tint(1 - .18f * f.weights[2]), span)) {
             ++renderErrors_;
             renderHealth_.degrade(now, RenderFault::Geometry);
         }
     }
-    for (int x = -8; x <= 8; ++x) {
-        const int y = 149 - FaceY + lroundf(breath + weights_[0] * 4.0f * (1 - x * x / 64.0f));
-        face_.drawFastVLine(160 - FaceX + x, y, 2, tint(.37f + .32f * weights_[0]));
+    const int halfMouth = lroundf(8 * f.zoom);
+    for (int x = -halfMouth; x <= halfMouth; ++x) {
+        const float fraction = float(x) / halfMouth;
+        const int y = 51 + lroundf((studio ? 33 : 47) * f.zoom + f.breath +
+                                   smile * 4 * (1 - fraction * fraction));
+        if (y >= 0 && y + 1 < FaceHeight)
+            face_.drawFastVLine(FaceWidth / 2 + x, y, 2, tint(.37f + .32f * smile));
     }
-    face_.pushSprite(FaceX, FaceY);
+    face_.pushSprite(FaceX, top);
     recordFrame(now, micros() - started);
 }
 
@@ -311,15 +283,28 @@ void View::draw(uint32_t now, Screen page, uint8_t choice, const Pet &pet, const
             frame("ECHO / GAMES", "UP/DOWN: SELECT      CENTER: OK      LEFT: BACK");
         if (fresh || lastInfo_ != choice) {
             lastInfo_ = choice;
-            constexpr const char *items[] = {"LIGHTBOUND", "GRAVITY SHIFT", "Calibrate sensors",
-                                             "Device status"};
-            for (int i = 0; i < 4; ++i) {
-                lcd_.fillRoundRect(18, 47 + i * 38, 284, 33, 4, i == choice ? Edge : Ink);
-                label(30, 57 + i * 38, items[i], i == choice ? Mint : Text, 2);
+            constexpr const char *items[] = {"LIGHTBOUND", "GRAVITY SHIFT", "ECHO PHOTO STUDIO",
+                                             "Calibrate sensors", "Device status"};
+            static_assert(sizeof(items) / sizeof(items[0]) ==
+                              static_cast<unsigned>(MenuItem::Count),
+                          "menu index mismatch");
+            for (unsigned i = 0; i < sizeof(items) / sizeof(items[0]); ++i) {
+                lcd_.fillRoundRect(18, 46 + i * 32, 284, 30, 4, i == choice ? Edge : Ink);
+                label(30, 50 + i * 32, items[i], i == choice ? Mint : Text, 2);
             }
         }
         break;
     }
+    case Screen::PhotoIntro:
+        if (fresh) {
+            frame("ECHO PHOTO STUDIO", "CENTER: ENTER   LEFT: BACK");
+            label(18, 64, "ECHO PHOTO TITLE", Violet, 2);
+            label(18, 104, "Choose a mood and frame the portrait.", Text);
+            label(18, 126, "UP/DOWN Zoom   B Mood   A Shutter", Mint);
+            label(18, 148, "CENTER Pause   C Exit", Text);
+            label(18, 174, "Unlimited virtual shots. Play offline.", Muted);
+        }
+        break;
     case Screen::Intro:
         if (fresh) {
             frame("LIGHTBOUND", "CENTER: START   LEFT: BACK");

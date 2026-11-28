@@ -4,6 +4,7 @@
 #include <Wire.h>
 #include <LIS3DHTR.h>
 #include "Sensors.h"
+#include "DebouncedKey.h"
 
 namespace echo {
 enum Key : uint8_t { Up = 1, Down = 2, Back = 4, Confirm = 8, Interact = 16, Home = 32, Extra = 64, Right = 128 };
@@ -15,11 +16,12 @@ public:
     void pollSensors(uint32_t now, Sensors& sensors);
     bool aHeld() const {return buttons_[4].down;}
     bool cHeld() const {return buttons_[6].down;}
+    bool upHeld() const {return buttons_[0].down;}
+    bool downHeld() const {return buttons_[1].down;}
     TFT_eSPI lcd;
 
 private:
-    struct Button { bool raw = false, down = false; uint32_t changed = 0; };
-    Button buttons_[8];
+    DebouncedKey buttons_[8];
     LIS3DHTR<TwoWire> imu_;
     Acceleration accel_{};
     uint8_t address_ = 0;

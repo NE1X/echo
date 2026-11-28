@@ -3,7 +3,7 @@
 
 namespace echo {
 constexpr char PetName[] = "ECHO";
-constexpr char Revision[] = "0.4.0";
+constexpr char Revision[] = "0.4.1";
 constexpr uint8_t LcdRotation = 3;
 constexpr uint16_t SensorPeriodMs = 20;
 constexpr float TiltEnterG = 0.23f;

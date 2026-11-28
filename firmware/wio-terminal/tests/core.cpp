@@ -90,7 +90,7 @@ void testCalibration() {
         samples(a, light);
     };
     sensors.resetCalibration(now);
-    samples(neutral, 150);
+    capture(neutral, 150);
     assert(sensors.stage() == Calibration::Right);
     capture(right, 150);
     assert(sensors.stage() == Calibration::Down);
@@ -100,8 +100,7 @@ void testCalibration() {
     assert(sensors.stage() == Calibration::Bright);
     capture(neutral, 150);
     capture(neutral, 160); // insufficient contrast
-    assert(sensors.reading() == Reading::Retry && sensors.stage() == Calibration::Bright);
-    capture(neutral, 150);
+    assert(sensors.reading() == Reading::Retry && sensors.stage() == Calibration::Covered);
     capture(neutral, 850); // inverted ADC polarity must work too
     assert(sensors.ready() && sensors.dark());
     samples(neutral, 550); // 429/1000: hysteresis retains prior dark state

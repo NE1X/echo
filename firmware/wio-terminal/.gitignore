@@ -1,0 +1,8 @@
+.pio/
+build/
+*.bin
+*.elf
+*.uf2
+echo-cloud.json
+echo-ca.pem
+echo-*.dat

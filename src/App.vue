@@ -362,7 +362,7 @@ onUnmounted(() => {
     <header class="topbar">
       <a class="wordmark" href="#" aria-label="ECHO 首页" @click.prevent="back"
         ><span class="brand-glyph">e</span>ECHO<span class="version"
-          >v0.2.0</span
+          >v0.4.0</span
         ></a
       >
       <button class="header-center cloud-entry" @click="openConsole">

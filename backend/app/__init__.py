@@ -12,6 +12,7 @@ def create_app(overrides=None):
         SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE='Strict',
         SESSION_COOKIE_SECURE=os.getenv('APP_ENV') == 'production',
         MAX_CONTENT_LENGTH=16384,
+        DEVICE_TRUSTED_PROXY_IPS=os.getenv('DEVICE_TRUSTED_PROXY_IPS',''),
         ARK_API_KEY=os.getenv('ARK_API_KEY', ''),
         ARK_BASE_URL=os.getenv('ARK_BASE_URL', 'https://ark.cn-beijing.volces.com/api/v3'),
         ARK_MODEL=os.getenv('ARK_MODEL', 'doubao-seed-2-0-mini-260428'),
@@ -29,6 +30,8 @@ def create_app(overrides=None):
     from .routes import api
     install_auth(app)
     app.register_blueprint(api)
+    from .devices import devices
+    app.register_blueprint(devices)
 
     @app.errorhandler(ValueError)
     def bad_input(error):
@@ -43,6 +46,6 @@ def create_app(overrides=None):
         from .db import connect
         with connect() as db:
             db.execute('SELECT 1').fetchone()
-        return jsonify(status='ok', version='0.2.0')
+        return jsonify(status='ok', version='0.4.0')
 
     return app

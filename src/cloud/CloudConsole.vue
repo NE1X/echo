@@ -1,4 +1,5 @@
 <script setup>
+import GameGallery from "./GameGallery.vue";
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import {
   cloud,
@@ -193,7 +194,7 @@ onUnmounted(() => cancelAnimationFrame(raf));
   <section class="cloud-console" aria-label="ECHO 云端控制台">
     <div class="console-heading">
       <div>
-        <span class="eyebrow">CLOUD BRAIN / 0.2.0</span>
+        <span class="eyebrow">CLOUD BRAIN / 0.4.0</span>
         <h1>{{ petName }} 的小小世界</h1>
         <p>让一起走过的路，慢慢成为回忆。</p>
       </div>
@@ -423,61 +424,7 @@ onUnmounted(() => cancelAnimationFrame(raf));
           </div>
         </details>
       </section>
-      <section v-if="tab === 'GAMES'" class="console-games">
-        <div class="console-card game-entry">
-          <span class="eyebrow">AVAILABLE / 001</span>
-          <h2>LIGHTBOUND</h2>
-          <h3>光影迷宫</h3>
-          <p>倾斜终端，遮住光。在暗处找到回来的路。</p>
-          <button
-            class="primary-button"
-            :disabled="!awake"
-            @click="emit('play')"
-          >
-            {{ awake ? "开始探索 ↗" : "终端正在唤醒…" }}
-          </button>
-        </div>
-        <div class="console-card game-entry future-game">
-          <span class="eyebrow">COMING NEXT / 002</span>
-          <h2>GRAVITY SHIFT</h2>
-          <h3>重力迷航</h3>
-          <p>
-            {{
-              (state?.affection_points || 0) >= 20
-                ? "已解锁，内容即将开放。"
-                : `还需要 ${20 - (state?.affection_points || 0)} 点好感度解锁。`
-            }}
-          </p>
-          <div class="relationship-meter">
-            <i
-              :style="{
-                width:
-                  Math.min(100, ((state?.affection_points || 0) / 20) * 100) +
-                  '%',
-              }"
-            ></i>
-          </div>
-          <p class="console-fine">本版本仅展示解锁进度，尚无可玩内容。</p>
-        </div>
-        <div class="console-card game-history">
-          <h3>一起走过的路</h3>
-          <p v-if="!state?.games.length">还没有已同步的游戏。</p>
-          <div
-            v-for="game in state?.games"
-            :key="game.session_id"
-            class="history-row"
-          >
-            <span
-              >LIGHTBOUND ·
-              {{ game.result === "WIN" ? "通关" : "中途返回" }}</span
-            ><span
-              >{{ (game.duration_ms / 1000).toFixed(1) }}s · +{{
-                game.affection_earned
-              }}</span
-            ><small>{{ date(game.completed_at) }}</small>
-          </div>
-        </div>
-      </section>
+      <GameGallery v-if="tab === 'GAMES'" :awake="awake" @play="emit('play')" />
       <section v-if="tab === 'SETTINGS'" class="console-card settings-card">
         <span class="eyebrow">A LITTLE PERSONAL SPACE</span>
         <h2>照顾你的小小伙伴</h2>
@@ -551,7 +498,7 @@ onUnmounted(() => cancelAnimationFrame(raf));
           </div>
           <div>
             <dt>系统版本</dt>
-            <dd>v0.2.0 Cloud Brain</dd>
+            <dd>v0.4.0 Cloud Brain</dd>
           </div>
         </dl>
         <div v-if="state?.pending_replies.length" class="pending-replies">

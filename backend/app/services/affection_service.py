@@ -14,7 +14,7 @@ def award(db, event, day):
     points = 0
     kind = 'none'
     if event['event_type'] == 'game_completed' and event['result'] == 'WIN':
-        if not db.execute("SELECT 1 FROM game_sessions WHERE result='WIN' AND session_id!=? LIMIT 1", (event_id,)).fetchone():
+        if not db.execute("SELECT 1 FROM game_sessions WHERE result='WIN' AND session_id!=? AND game_id=? LIMIT 1", (event_id,event['game_id'])).fetchone():
             kind, points = 'first_win', rule('AFFECTION_FIRST_WIN', 10)
         elif not db.execute("SELECT 1 FROM affection_ledger WHERE kind='daily_win' AND reward_day=? AND points>0", (day,)).fetchone():
             kind, points = 'daily_win', rule('AFFECTION_DAILY_WIN', 2)

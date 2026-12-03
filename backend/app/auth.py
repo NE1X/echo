@@ -35,6 +35,9 @@ def install_auth(app):
             origin = request.headers.get('Origin')
             if origin and urlsplit(origin).netloc != request.host:
                 return jsonify(error='不允许跨站请求'), 403
+        if request.path.startswith('/api/device/'):
+            from .devices import protect_device
+            return protect_device()
         if request.path in ('/api/auth', '/api/login'):
             return
         if not session.get('authenticated'):

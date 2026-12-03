@@ -57,3 +57,6 @@ def init_db(app):
         if version < 2:
             db.execute('ALTER TABLE events ADD COLUMN ai_claimed_at REAL NOT NULL DEFAULT 0')
             db.execute('PRAGMA user_version=2')
+
+        from .devices import migrate
+        migrate(db)
